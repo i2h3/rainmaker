@@ -11,6 +11,7 @@ The Talk app is not part of a Nextcloud installation, and whether it is availabl
 ### Listing Conversations
 
 Conversations come back in the server's own order, which is no order at all, so a client presenting a list sorts them by ``Conversation/lastActivity`` itself.
+Each conversation carries its last message as ``Conversation/lastMessage``, whose ``ChatMessage/message`` keeps the `{placeholder}` markers and whose ``ChatMessage/messageParameters`` resolve them, which is all a one-line preview under the conversation's name needs.
 The image of a conversation is whatever the server resolved it to, from an uploaded picture to an icon it generated, and is commonly an SVG document rather than a bitmap.
 Each explicit avatar fetch bypasses the local HTTP cache.
 Cache images between displays, refreshing when ``Conversation/avatarVersion`` changes and periodically even if it does not, for example once a day.
@@ -36,6 +37,7 @@ A missing Talk app, an unknown conversation and, when sending a file, a release 
 - ``Conversation``
 - ``ConversationType``
 - ``ConversationAvatar``
+- ``ChatMessage``
 
 ### Sending
 

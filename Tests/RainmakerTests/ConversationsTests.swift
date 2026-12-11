@@ -69,6 +69,34 @@ import Testing
         // Only that the activity decoded at all is asserted, never its value: ``FixtureCanonicalizer`` flattens it to a fixed moment because the recorded one is the time of the recording, and a recording run asserts against the live response rather than against what it persisted. The conversion from the whole seconds the server sends is pinned exactly in ``ConversationsRequestTests`` instead.
         #expect(conversation.lastActivity > Date(timeIntervalSince1970: 0))
 
+        // Every conversation in the recording carries a last message; the server leaves the field out only when there is none or the account may not see it, which no conversation here is.
+        #expect(conversations.allSatisfy { $0.lastMessage != nil })
+
+        // The seeded conversation's last message was sent by the recording account itself. In the same recording run ``ConversationMutationTests`` may have sent a message or a file into this room first, so only the actor is asserted, never the text.
+        let lastMessage = try #require(conversation.lastMessage)
+
+        #expect(lastMessage.actorType == "users")
+        #expect(lastMessage.actorId == "admin")
+
+        // The same holds for the moment the message was sent as for the activity: only that it decoded is asserted, the exact conversion is pinned in ``ConversationsRequestTests``.
+        #expect(lastMessage.timestamp > Date(timeIntervalSince1970: 0))
+
+        // The conversation with oneself carries the system message the server created it with, whose parameter resolves the `actor` placeholder.
+        let noteToSelf = try #require(conversations.first { $0.type == .noteToSelf })
+        let systemMessage = try #require(noteToSelf.lastMessage)
+
+        #expect(systemMessage.actorType == "guests")
+        #expect(systemMessage.messageType == "system")
+        #expect(systemMessage.systemMessage == "conversation_created")
+        #expect(systemMessage.messageParameters["actor"]?.name == "System")
+
+        // The changelog conversation carries a bot message with an empty parameter set, which the server sends as an empty JSON array rather than an empty object: the shape a plain message has, decoded here as an empty dictionary.
+        let changelog = try #require(conversations.first { $0.type == .changelog })
+        let botMessage = try #require(changelog.lastMessage)
+
+        #expect(botMessage.actorType == "bots")
+        #expect(botMessage.messageParameters.isEmpty)
+
         // Every account gets a conversation with itself, which is the one kind besides the seeded group conversation that every supported release creates alike.
         #expect(conversations.contains { $0.type == .noteToSelf })
     }

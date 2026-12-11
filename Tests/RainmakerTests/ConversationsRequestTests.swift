@@ -235,8 +235,8 @@ import Testing
 
     @Test("Conversations Decode From What A Live Server Sends")
     func decodesConversation() async throws {
-        // Verbatim what a live server sends, trimmed to a single conversation. Everything this library does not model, from the permission bit fields to the whole nested last message, has to be ignored rather than break the listing.
-        let body = #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":[{"id":2,"token":"by9jp6mr","type":6,"name":"Note to self","displayName":"Note to self","objectType":"note_to_self","objectId":"admin","participantType":1,"participantFlags":0,"readOnly":0,"hasPassword":false,"hasCall":false,"callStartTime":0,"canStartCall":false,"lastActivity":1700000000,"lastReadMessage":5,"unreadMessages":3,"unreadMention":true,"unreadMentionDirect":false,"isFavorite":true,"canLeaveConversation":false,"canDeleteConversation":true,"notificationLevel":1,"lobbyState":0,"lobbyTimer":0,"lastPing":0,"sessionId":"0","sipEnabled":0,"actorType":"users","actorId":"admin","attendeeId":2,"permissions":510,"attendeePin":"","description":"A place for your private notes","lastCommonReadMessage":5,"listable":0,"messageExpiration":0,"avatarVersion":"Rw2KnG5yXX5AdMzz","isCustomAvatar":true,"isArchived":false,"tagIds":[],"attributes":0,"lastMessage":{"id":5,"token":"by9jp6mr","actorDisplayName":"","timestamp":1700000000,"message":"System created the conversation","systemMessage":"conversation_created"}}]}}"#
+        // Verbatim what a live server sends, trimmed to a single conversation. Everything this library does not model, from the permission bit fields to the fields of the nested last message it does not carry, has to be ignored rather than break the listing.
+        let body = #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":[{"id":2,"token":"by9jp6mr","type":6,"name":"Note to self","displayName":"Note to self","objectType":"note_to_self","objectId":"admin","participantType":1,"participantFlags":0,"readOnly":0,"hasPassword":false,"hasCall":false,"callStartTime":0,"canStartCall":false,"lastActivity":1700000000,"lastReadMessage":5,"unreadMessages":3,"unreadMention":true,"unreadMentionDirect":false,"isFavorite":true,"canLeaveConversation":false,"canDeleteConversation":true,"notificationLevel":1,"lobbyState":0,"lobbyTimer":0,"lastPing":0,"sessionId":"0","sipEnabled":0,"actorType":"users","actorId":"admin","attendeeId":2,"permissions":510,"attendeePin":"","description":"A place for your private notes","lastCommonReadMessage":5,"listable":0,"messageExpiration":0,"avatarVersion":"Rw2KnG5yXX5AdMzz","isCustomAvatar":true,"isArchived":false,"tagIds":[],"attributes":0,"lastMessage":{"id":5,"token":"by9jp6mr","actorType":"guests","actorId":"system","actorDisplayName":"","timestamp":1700000000,"message":"System created the conversation","messageParameters":{"actor":{"type":"guest","id":"guest/system","name":"System","mention-id":"guest/system"}},"systemMessage":"conversation_created","messageType":"system","isReplyable":false,"referenceId":"","reactions":{},"expirationTimestamp":0,"markdown":false}}]}}"#
         let conversation = try #require(try await makeServer(body: body).conversations().first)
 
         #expect(conversation.id == 2)
@@ -254,6 +254,77 @@ import Testing
 
         #expect(conversation.description == "Note to self")
         #expect(conversation.debugDescription == "#2 (by9jp6mr): Note to self")
+
+        let lastMessage = try #require(conversation.lastMessage)
+
+        #expect(lastMessage.id == 5)
+        #expect(lastMessage.actorType == "guests")
+        #expect(lastMessage.actorId == "system")
+        #expect(lastMessage.actorDisplayName == "")
+        #expect(lastMessage.message == "System created the conversation")
+        #expect(lastMessage.messageParameters["actor"]?.name == "System")
+        #expect(lastMessage.messageType == "system")
+        #expect(lastMessage.systemMessage == "conversation_created")
+        #expect(lastMessage.reactions == [:])
+        #expect(lastMessage.isDeleted == false)
+
+        // The conversion from the whole seconds the server sends is pinned exactly here, because a recorded fixture carries the canonicalized value rather than the live one.
+        #expect(lastMessage.timestamp == Date(timeIntervalSince1970: 1_700_000_000))
+    }
+
+    @Test("Last Message Decodes A Mention Parameter And Reactions")
+    func decodesLastMessageMention() async throws {
+        // A plain comment mentioning a user: the `{user}` marker in the text resolves through the parameter of the same name.
+        let body = #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":[{"id":7,"token":"q3x9pz2k","type":1,"displayName":"Alice Liddell","lastActivity":1700000000,"unreadMessages":0,"unreadMention":false,"avatarVersion":"00000000","lastMessage":{"id":42,"token":"q3x9pz2k","actorType":"users","actorId":"alice","actorDisplayName":"Alice Liddell","timestamp":1700000000,"message":"Hello {user}, how are you?","messageParameters":{"user":{"type":"user","id":"admin","name":"admin","mention-id":"admin"}},"systemMessage":"","messageType":"comment","isReplyable":true,"referenceId":"","reactions":{"\uD83D\uDC4D":2},"expirationTimestamp":0,"markdown":false}}]}}"#
+        let conversation = try #require(try await makeServer(body: body).conversations().first)
+        let lastMessage = try #require(conversation.lastMessage)
+
+        #expect(lastMessage.message == "Hello {user}, how are you?")
+        #expect(lastMessage.messageParameters["user"]?.name == "admin")
+        #expect(lastMessage.messageType == "comment")
+        #expect(lastMessage.systemMessage.isEmpty)
+        #expect(lastMessage.reactions == ["\u{1F44D}": 2])
+        #expect(lastMessage.timestamp == Date(timeIntervalSince1970: 1_700_000_000))
+        #expect(lastMessage.description == "Hello {user}, how are you?")
+        #expect(lastMessage.debugDescription == "#42: Hello {user}, how are you?")
+    }
+
+    @Test("Last Message Of A Deleted Message Decodes As Deleted")
+    func decodesDeletedLastMessage() async throws {
+        // The server marks a deleted message through its type, `comment_deleted`, and a separate `deleted` flag this library does not model; the type alone is what `isDeleted` derives from.
+        let body = #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":[{"id":7,"token":"q3x9pz2k","type":2,"displayName":"Group","lastActivity":1700000000,"unreadMessages":0,"unreadMention":false,"avatarVersion":"00000000","lastMessage":{"id":43,"token":"q3x9pz2k","actorType":"users","actorId":"admin","actorDisplayName":"admin","timestamp":1700000000,"message":"This message was deleted","messageParameters":[],"systemMessage":"","messageType":"comment_deleted","deleted":true,"reactions":{}}}]}}"#
+        let conversation = try #require(try await makeServer(body: body).conversations().first)
+
+        #expect(conversation.lastMessage?.isDeleted == true)
+    }
+
+    @Test("Federated Last Message Decodes Without Identifier And Reactions")
+    func decodesFederatedLastMessage() async throws {
+        // A federated conversation's last message is taken by this server from its cached copy of the remote message, which carries only actor, timestamp, type, text and parameters: no `id` and no `reactions`.
+        let body = #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":[{"id":11,"token":"fed3rate1","type":2,"displayName":"Remote Group","lastActivity":1700000000,"unreadMessages":0,"unreadMention":false,"avatarVersion":"00000000","lastMessage":{"actorType":"users","actorId":"alice@remote.example","actorDisplayName":"Alice","timestamp":1700000000,"expirationTimestamp":0,"messageType":"comment","systemMessage":"","message":"Hello from the other server","messageParameters":[]}}]}}"#
+        let conversation = try #require(try await makeServer(body: body).conversations().first)
+        let lastMessage = try #require(conversation.lastMessage)
+
+        #expect(lastMessage.id == nil)
+        #expect(lastMessage.reactions == nil)
+        #expect(lastMessage.actorType == "users")
+        #expect(lastMessage.actorId == "alice@remote.example")
+        #expect(lastMessage.actorDisplayName == "Alice")
+        #expect(lastMessage.message == "Hello from the other server")
+        #expect(lastMessage.messageParameters.isEmpty)
+        #expect(lastMessage.messageType == "comment")
+        #expect(lastMessage.isDeleted == false)
+        #expect(lastMessage.timestamp == Date(timeIntervalSince1970: 1_700_000_000))
+    }
+
+    @Test("Empty And Absent Last Message Decode As Nil")
+    func decodesAbsentLastMessage() async throws {
+        // The server leaves the field out when there is no message or the account may not see it. An empty JSON array is kept as a defensive case on top of that. Both decode as nil.
+        let body = #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":[{"id":7,"token":"q3x9pz2k","type":1,"displayName":"Fresh","lastActivity":0,"unreadMessages":0,"unreadMention":false,"avatarVersion":"00000000","lastMessage":[]},{"id":8,"token":"aaaabbbb","type":2,"displayName":"No Message","lastActivity":0,"unreadMessages":0,"unreadMention":false,"avatarVersion":"00000000"}]}}"#
+        let conversations = try await makeServer(body: body).conversations()
+
+        #expect(conversations.count == 2)
+        #expect(conversations.allSatisfy { $0.lastMessage == nil })
     }
 
     @Test("Unknown Conversation Kind Does Not Fail The Listing")

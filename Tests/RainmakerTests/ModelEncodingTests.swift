@@ -303,14 +303,14 @@ import Testing
     @Test("Conversation Encodes Under Its Property Names")
     func conversation() throws {
         let payload = """
-        {"id":2,"token":"by9jp6mr","type":6,"name":"Note to self","displayName":"Note to self","description":"A place for your private notes","objectType":"note_to_self","objectId":"admin","participantType":1,"readOnly":0,"hasPassword":false,"hasCall":false,"lastActivity":1700000000,"lastReadMessage":5,"unreadMessages":0,"unreadMention":false,"unreadMentionDirect":false,"isFavorite":true,"notificationLevel":1,"sessionId":"0","permissions":510,"avatarVersion":"Rw2KnG5yXX5AdMzz","isCustomAvatar":true,"isArchived":false,"tagIds":[],"lastMessage":{"id":5,"message":"System created the conversation"}}
+        {"id":2,"token":"by9jp6mr","type":6,"name":"Note to self","displayName":"Note to self","description":"A place for your private notes","objectType":"note_to_self","objectId":"admin","participantType":1,"readOnly":0,"hasPassword":false,"hasCall":false,"lastActivity":1700000000,"lastReadMessage":5,"unreadMessages":0,"unreadMention":false,"unreadMentionDirect":false,"isFavorite":true,"notificationLevel":1,"sessionId":"0","permissions":510,"avatarVersion":"Rw2KnG5yXX5AdMzz","isCustomAvatar":true,"isArchived":false,"tagIds":[],"lastMessage":{"id":5,"actorType":"guests","actorId":"system","actorDisplayName":"","timestamp":1700000000,"message":"System created the conversation","messageParameters":[],"systemMessage":"conversation_created","messageType":"system","reactions":{}}}
         """
 
         let keys = try encodedKeys(of: Conversation.self, from: payload)
 
         // The server sends far more about a conversation than is modelled, so what matters here is that none of it leaks into the encoded form.
-        #expect(keys.isDisjoint(with: ["name", "description", "objectType", "objectId", "participantType", "readOnly", "isFavorite", "isCustomAvatar", "lastMessage", "permissions", "tagIds"]))
-        #expect(keys == ["id", "token", "type", "displayName", "avatarVersion", "lastActivity", "unreadMessages", "unreadMention"])
+        #expect(keys.isDisjoint(with: ["name", "description", "objectType", "objectId", "participantType", "readOnly", "isFavorite", "isCustomAvatar", "permissions", "tagIds"]))
+        #expect(keys == ["id", "token", "type", "displayName", "avatarVersion", "lastActivity", "unreadMessages", "unreadMention", "lastMessage"])
     }
 
     @Test("Conversation Kind Encodes As Its Case Name")
