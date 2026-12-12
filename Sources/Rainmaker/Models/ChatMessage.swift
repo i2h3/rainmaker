@@ -4,13 +4,14 @@
 import Foundation
 
 ///
-/// The last message of a Nextcloud Talk conversation, as the conversation listing reports it.
+/// A message of a Nextcloud Talk conversation, as the conversation listing or the chat reports it.
 ///
 /// Every ``Conversation`` listed through ``Server/conversations()`` carries one as its ``Conversation/lastMessage``, unless the server leaves the field out, which it does when nothing has been sent in the conversation yet or the account may not see the message, for example behind a lobby or in a sensitive conversation. It is what a client shows as the one-line preview under a conversation's name, which is why ``message`` keeps the `{placeholder}` markers the server puts where a mention or a shared file belongs and ``messageParameters`` carries what each marker stands for.
+/// The latest messages of a conversation are loaded as values of this type through ``Server/messages(ofConversation:limit:)``.
 ///
 /// A message of a federated conversation, one hosted on another server, is taken by this server from its cached copy of the remote message, which carries no ``id`` and no ``reactions``; both are `nil` there.
 ///
-/// The server sends more about a message than is modelled here, such as `deleted`, `isReplyable`, `referenceId`, `expirationTimestamp`, `markdown` and `threadId`, because reading the messages of a conversation is out of scope; those fields stay ignored.
+/// The server sends more about a message than is modelled here, such as `deleted`, `isReplyable`, `referenceId`, `expirationTimestamp`, `markdown` and `threadId`; those fields stay ignored.
 ///
 /// A message is usually decoded from a server's response as part of a ``Conversation``, but ``init(id:actorType:actorId:actorDisplayName:timestamp:message:messageType:systemMessage:messageParameters:reactions:)`` creates one from its individual values, for example to stand in for a server's response in the tests of a downstream project.
 ///

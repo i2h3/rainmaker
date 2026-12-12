@@ -6,14 +6,14 @@ import Foundation
 import Rainmaker
 
 ///
-/// Talk command grouping the conversation listing, the image retrieval of a single conversation, starting a one-to-one conversation and sending a message or a file into a conversation.
+/// Talk command grouping the conversation listing, the message listing of a single conversation, the image retrieval of a single conversation, starting a one-to-one conversation and sending a message or a file into a conversation.
 ///
-/// This is a group rather than several top-level commands because all of them use the same app through the same credentials, mirroring how ``Collectives`` groups its listing and its pages. The identifier `conversations create` takes is the one `search-users` prints, and the token `conversations send` and `conversations send-file` take is the one `conversations list` and `conversations create` print. It is named after the library methods it calls rather than after the app providing them, matching every other subcommand, and calling it `talk` would additionally shadow the library's `Talk` capability inside this module.
+/// This is a group rather than several top-level commands because all of them use the same app through the same credentials, mirroring how ``Collectives`` groups its listing and its pages. The identifier `conversations create` takes is the one `search-users` prints, and the token the other subcommands take is the one `conversations list` and `conversations create` print. It is named after the library methods it calls rather than after the app providing them, matching every other subcommand, and calling it `talk` would additionally shadow the library's `Talk` capability inside this module.
 ///
 struct Conversations: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "List the Talk conversations of the authenticated user, retrieve their images, start one-to-one conversations and send messages and files into them. Requires authentication and the server's Talk app.",
-        subcommands: [List.self, Avatar.self, Create.self, Send.self, SendFile.self],
+        abstract: "List the Talk conversations of the authenticated user, print the latest messages of one, retrieve its image, start one-to-one conversations and send messages and files into them. Requires authentication and the server's Talk app.",
+        subcommands: [List.self, Messages.self, Avatar.self, Create.self, Send.self, SendFile.self],
         defaultSubcommand: List.self
     )
 

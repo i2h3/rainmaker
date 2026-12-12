@@ -117,6 +117,11 @@ protocol Serving: Sendable {
     func conversationAvatar(_ token: String, darkTheme: Bool) async throws -> ConversationAvatar
 
     ///
+    /// Load the latest messages of a Nextcloud Talk conversation.
+    ///
+    func messages(ofConversation token: String, limit: Int) async throws -> [ChatMessage]
+
+    ///
     /// Search the users of the server whose name or identifier matches the given term.
     ///
     func searchUsers(_ term: String) async throws -> [User]

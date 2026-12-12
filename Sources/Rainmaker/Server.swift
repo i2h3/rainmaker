@@ -1754,6 +1754,63 @@ extension Server: Serving {
     }
 
     ///
+    /// Load the latest messages of a Nextcloud Talk conversation.
+    ///
+    /// This is what a client shows as the recent history of a conversation, for example a widget rendering the last few messages under a conversation's name: each returned ``ChatMessage`` carries the ``ChatMessage/message`` with its `{placeholder}` markers, the ``ChatMessage/messageParameters`` resolving them, the ``ChatMessage/actorDisplayName`` of who sent it, its ``ChatMessage/timestamp``, ``ChatMessage/reactions`` and whether it was deleted.
+    ///
+    /// The messages come back in the order the server sends them, newest first, so a client rendering them chronologically reverses the array. The newest of them is usually the conversation's ``Conversation/lastMessage``.
+    /// The server caps `limit` at 200 on the releases this library supports, so asking for more silently returns fewer.
+    /// The request sends `lookIntoFuture=0`, so the server loads the latest messages without polling for new ones and leaves the read marker, the notifications and the user status online untouched, which is what lets a client poll for the latest messages without clearing the conversation's unread state.
+    ///
+    /// This is a single request without any state, and cancelling the calling task cancels it.
+    ///
+    /// Note that this is served by version 1 of the Talk API while ``conversations()`` is served by version 4. The two are versioned independently.
+    ///
+    /// Credentials are required, and the same availability considerations as for ``conversations()`` apply.
+    ///
+    /// - Parameters:
+    ///     - token: The ``Conversation/token`` of the conversation to load the messages of, as listed by ``conversations()``.
+    ///     - limit: How many of the latest messages to load. Defaults to `100`.
+    ///
+    /// - Returns: The latest messages of the conversation, newest first, which is empty when nothing has been sent yet.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
+    ///     - ``RainmakerError/notFound`` when no such conversation exists, the account does not take part in it, or the Talk app is not available on the server. The server answers `404` in all of those cases, so they are deliberately not told apart.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `412` while the conversation's lobby keeps the account out.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the server answers with something other than a list of messages.
+    ///     - Any other error that might occur during retrieval.
+    ///
+    public func messages(ofConversation token: String, limit: Int = 100) async throws -> [ChatMessage] {
+        try requireCredentials()
+        logger.debug("Fetching the latest \(limit) messages of Talk conversation \(token)...")
+
+        // `lookIntoFuture=0` loads the `limit` most recent messages instead of polling for new ones after a known message, and keeps the server from moving the read marker, marking notifications read or setting the user status online.
+        let queryItems = [URLQueryItem(name: "lookIntoFuture", value: "0"), URLQueryItem(name: "limit", value: "\(limit)")]
+        let request = try makeOCSRequest(for: "apps/spreed/api/v1/chat/\(token)", method: .get, queryItems: queryItems)
+        let (data, urlResponse) = try await session.data(for: request)
+
+        // An empty history is answered with `304` and no body, which is not an error.
+        if (urlResponse as? HTTPURLResponse)?.statusCode == 304 { return [] }
+
+        try validateChatResponse(urlResponse, expecting: .ok)
+
+        let envelope: ChatMessagesResponse
+
+        do {
+            envelope = try jsonDecoder.decode(ChatMessagesResponse.self, from: data)
+        } catch {
+            throw RainmakerError.responseDecodingFailed(reason: "The server did not answer with the messages of the conversation: \(error)")
+        }
+
+        guard envelope.ocs.meta.status == "ok" else {
+            throw RainmakerError.responseDecodingFailed(reason: "OCS request failed (\(envelope.ocs.meta.statuscode)): \(envelope.ocs.meta.message ?? "No message.")")
+        }
+
+        return envelope.ocs.data
+    }
+
+    ///
     /// Search the users of the server whose name or identifier matches the given term, for example to pick the person ``createConversation(with:)`` starts a conversation with.
     ///
     /// This asks the server's autocompletion the way the Talk clients do when a new conversation is started, so that the server ranks and filters the results for that purpose. Only user accounts are searched, which is the kind the server searches for unless told otherwise, so groups, teams and email addresses never appear.

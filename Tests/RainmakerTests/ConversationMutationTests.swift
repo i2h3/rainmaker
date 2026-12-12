@@ -7,7 +7,7 @@ import RainmakerTestServerTags
 import Testing
 
 ///
-/// About searching the users of the server, starting a Talk conversation with one of them, and sending messages and files into a conversation as the authenticated user.
+/// About searching the users of the server, starting a Talk conversation with one of them, loading the latest messages of a conversation, and sending messages and files into a conversation as the authenticated user.
 ///
 /// The fixtures backing this suite are recorded like those of ``ConversationsTests``, against a container with the Talk app installed. Besides the conversation that suite asserts on, ``FixtureProvisioner`` seeds a second account for this one, because the search needs somebody to find and a one-to-one conversation needs somebody to talk to. Accounts live outside the account's files, so the baseline reset between recordings neither removes nor restores it, which is why the seeding is idempotent.
 ///
@@ -60,6 +60,20 @@ import Testing
         let (_, urlResponse) = try await concrete.session.data(for: request)
 
         #expect((urlResponse as? HTTPURLResponse)?.statusCode == 200)
+    }
+
+    @Test("Messages", arguments: ServerVersion.allCases)
+    func messages(_ serverVersion: ServerVersion) async throws {
+        let server = try makeServer(serverVersion: serverVersion)
+        let conversations = try await server.conversations()
+        let conversation = try #require(conversations.first { $0.displayName == seededConversation })
+
+        let messages = try await server.messages(ofConversation: conversation.token, limit: 50)
+
+        // The seeded conversation always carries at least the system message it was created with, so the listing is never empty, and the newest loaded message is the one the listing reports as the last one.
+        #expect(messages.isEmpty == false)
+        #expect(messages.first?.id == conversation.lastMessage?.id)
+        #expect(messages.allSatisfy { $0.actorId.isEmpty == false })
     }
 
     @Test("Send Message", arguments: ServerVersion.allCases)

@@ -168,6 +168,10 @@ import Testing
         }
 
         await #expect(throws: RainmakerError.credentialsRequired) {
+            _ = try await server.messages(ofConversation: token, limit: 50)
+        }
+
+        await #expect(throws: RainmakerError.credentialsRequired) {
             try await server.sendFile(source.file, toConversation: token)
         }
 
@@ -382,6 +386,114 @@ import Testing
         sending.cancel()
 
         let result = await sending.result
+
+        #expect(throws: URLError.self) {
+            try result.get()
+        }
+
+        #expect(try await eventually { session.suspendedCount == 0 })
+    }
+
+    // MARK: - Loading Messages
+
+    ///
+    /// The response of the Talk app to a message listing, shaped like the last messages of a conversation: a plain comment with a mention and reactions first, a deleted one after it, newest first.
+    ///
+    let chatMessages = #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":[{"id":43,"token":"abcd1234","actorType":"users","actorId":"alice","actorDisplayName":"Alice Liddell","timestamp":1700000000,"message":"Hello {user}, how are you?","messageParameters":{"user":{"type":"user","id":"admin","name":"admin","mention-id":"admin"}},"systemMessage":"","messageType":"comment","isReplyable":true,"referenceId":"","reactions":{"\uD83D\uDC4D":2},"expirationTimestamp":0,"markdown":false},{"id":42,"token":"abcd1234","actorType":"users","actorId":"admin","actorDisplayName":"admin","timestamp":1699999999,"message":"This message was deleted","messageParameters":[],"systemMessage":"","messageType":"comment_deleted","deleted":true,"reactions":{},"expirationTimestamp":0,"markdown":false}]}}"#
+
+    @Test("Loading Messages Gets The Chat Endpoint With The Limit In The Query")
+    func messagesRequest() async throws {
+        let session = MockRequesting(string: chatMessages)
+        _ = try await makeServer(session: session).messages(ofConversation: token, limit: 50)
+
+        let request = try #require(session.requests.first)
+
+        #expect(session.requests.count == 1)
+        #expect(request.httpMethod == "GET")
+        #expect(try path(of: request) == "/ocs/v2.php/apps/spreed/api/v1/chat/abcd1234")
+
+        // `lookIntoFuture=0` loads the latest messages without polling, and the server only touches the read marker and the unread state when it is non-zero.
+        #expect(try query(of: request) == ["lookIntoFuture": "0", "limit": "50"])
+        #expect(request.value(forHTTPHeaderField: "Accept") == "application/json")
+        #expect(request.value(forHTTPHeaderField: "OCS-APIRequest") == "true")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Basic \(Data("admin:admin".utf8).base64EncodedString())")
+    }
+
+    /// A `200` is the expected status of a chat listing, so a failure envelope under it is covered by the failed-envelope test below rather than here.
+    @Test("Loading Messages Maps The Statuses Of The Chat", arguments: zip([404, 412], [RainmakerError.notFound, .unexpectedStatus(code: 412)]))
+    func messagesFailureStatus(statusCode: Int, expected: RainmakerError) async throws {
+        let session = MockRequesting(string: #"{"ocs":{"meta":{"status":"failure","statuscode":0,"message":""},"data":[]}}"#, statusCode: statusCode)
+
+        await #expect(throws: expected) {
+            _ = try await makeServer(session: session).messages(ofConversation: token, limit: 50)
+        }
+    }
+
+    @Test("Loading Messages Decodes Them Newest First")
+    func messagesDecode() async throws {
+        let messages = try await makeServer(session: MockRequesting(string: chatMessages)).messages(ofConversation: token, limit: 50)
+
+        #expect(messages.count == 2)
+
+        let newest = try #require(messages.first)
+
+        #expect(newest.id == 43)
+        #expect(newest.actorType == "users")
+        #expect(newest.actorId == "alice")
+        #expect(newest.actorDisplayName == "Alice Liddell")
+        #expect(newest.message == "Hello {user}, how are you?")
+        #expect(newest.messageParameters["user"]?.name == "admin")
+        #expect(newest.messageType == "comment")
+        #expect(newest.systemMessage.isEmpty)
+        #expect(newest.reactions == ["\u{1F44D}": 2])
+        #expect(newest.isDeleted == false)
+
+        // The conversion from the whole seconds the server sends is pinned exactly here, because a recorded fixture carries the canonicalized value rather than the live one.
+        #expect(newest.timestamp == Date(timeIntervalSince1970: 1_700_000_000))
+
+        let oldest = try #require(messages.last)
+
+        #expect(oldest.id == 42)
+        #expect(oldest.isDeleted == true)
+        #expect(oldest.timestamp == Date(timeIntervalSince1970: 1_699_999_999))
+    }
+
+    // Upstream answers an empty history with `304` and no body rather than `200` with an empty list.
+    @Test("Loading Messages Of An Empty Conversation Returns None")
+    func messagesEmpty() async throws {
+        let messages = try await makeServer(session: MockRequesting(string: "", statusCode: 304)).messages(ofConversation: token, limit: 50)
+
+        #expect(messages.isEmpty)
+    }
+
+    @Test("Loading Messages With A Failed OCS Envelope Fails To Decode")
+    func messagesFailedEnvelope() async throws {
+        let session = MockRequesting(string: #"{"ocs":{"meta":{"status":"failure","statuscode":500,"message":"Something went wrong"},"data":[]}}"#)
+
+        await #expect {
+            _ = try await makeServer(session: session).messages(ofConversation: token, limit: 50)
+        } throws: { error in
+            guard case let RainmakerError.responseDecodingFailed(reason: reason) = error else {
+                return false
+            }
+
+            return reason.contains("500") && reason.contains("Something went wrong")
+        }
+    }
+
+    @Test("Cancelling The Task Cancels Loading Messages")
+    func messagesCancellation() async throws {
+        let session = SuspendingRequesting(answering: 0, through: MockRequesting(string: chatMessages))
+        let server = makeServer(session: session)
+
+        let loading = Task {
+            _ = try await server.messages(ofConversation: token, limit: 50)
+        }
+
+        #expect(try await eventually { session.suspendedCount == 1 })
+        loading.cancel()
+
+        let result = await loading.result
 
         #expect(throws: URLError.self) {
             try result.get()
