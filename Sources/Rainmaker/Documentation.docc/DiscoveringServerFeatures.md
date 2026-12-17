@@ -10,6 +10,9 @@ A downstream project can declare a ``Capability`` of its own for anything this l
 ``Server/navigation()`` lists the server apps, such as Files, Photos and Activity, which the server advertises to the authenticated user so that a client can surface them in its own navigation.
 It is also how a client finds out whether an app without a capability of its own, such as Collectives, is available.
 
+``Server/taskTypes()`` lists the kinds of AI tasks the server can run, such as transcribing audio or answering in a chat, which no capability reveals.
+Features built on AI, such as those of Nextcloud Assistant behind the ``Assistant`` capability, depend on them.
+
 ## Topics
 
 ### Capabilities
@@ -18,6 +21,7 @@ It is also how a client finds out whether an app without a capability of its own
 - ``CapabilitySet``
 - ``Capability``
 - ``Activity``
+- ``Assistant``
 - ``ChunkedUpload``
 - ``Notes``
 - ``Notifications``
@@ -26,6 +30,12 @@ It is also how a client finds out whether an app without a capability of its own
 - ``Theming``
 - ``Trashing``
 - ``Version``
+
+### Task Types
+
+- ``Server/taskTypes()``
+- ``TaskType``
+- ``TaskShapeSlot``
 
 ### Navigation
 
