@@ -869,7 +869,7 @@ public final class Server {
     ///
     /// This is ``makeOCSRequest(for:method:queryItems:)`` with the body encoded by ``jsonEncoder`` and announced as such, which the server reads the parameters of an OCS endpoint from just as it reads them from a query. A body is used rather than a query because what is sent, a chat message for one, can be far longer than an address may be.
     ///
-    private func makeOCSRequest(for path: String, method: Method, jsonBody: some Encodable) throws -> URLRequest {
+    func makeOCSRequest(for path: String, method: Method, jsonBody: some Encodable) throws -> URLRequest {
         var request = try makeOCSRequest(for: path, method: method)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try jsonEncoder.encode(jsonBody)
