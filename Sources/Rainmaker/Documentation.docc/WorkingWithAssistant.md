@@ -43,6 +43,11 @@ while true {
 A voice message is sent with empty content and its uploaded recording as an ``AssistantAttachmentType/audio`` ``AssistantAttachment``.
 The server transcribes it, answers and speaks the answer in a single task, then writes the transcript into the user's message and attaches the spoken answer to its own.
 
+### Files
+
+A file is attached by uploading it first with ``Server/uploadAssistantFile(_:fileName:)-(URL,String?)``, which stores it in the folder `Assistant` of the user's files, where it stays.
+``Server/downloadAssistantAttachment(_:of:to:force:)`` downloads an attachment of either side, such as a spoken answer to play it.
+
 ## Topics
 
 ### Messages and Answers
@@ -58,6 +63,14 @@ The server transcribes it, answers and speaks the answer in a single task, then 
 - ``AssistantAttachment``
 - ``AssistantAttachmentType``
 - ``AssistantReply``
+
+### Files
+
+- ``Server/uploadAssistantFile(_:fileName:)-(URL,String?)``
+- ``Server/uploadAssistantFile(_:fileName:)-(Data,String)``
+- ``Server/downloadAssistantAttachment(_:of:to:force:)``
+- ``AssistantUpload``
+- ``AssistantFile``
 
 ### Sessions
 

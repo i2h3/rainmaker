@@ -147,6 +147,21 @@ protocol Serving: Sendable {
     func assistantReply(forTask taskId: Int, inSession sessionId: Int) async throws -> AssistantReply
 
     ///
+    /// Upload a local file for Nextcloud Assistant and return the identifier to attach it to a message with.
+    ///
+    func uploadAssistantFile(_ source: URL, fileName: String?) async throws -> AssistantUpload
+
+    ///
+    /// Upload bytes already in memory for Nextcloud Assistant and return the identifier to attach them to a message with.
+    ///
+    func uploadAssistantFile(_ data: Data, fileName: String) async throws -> AssistantUpload
+
+    ///
+    /// Download a file attached to a message of a chat session of Nextcloud Assistant.
+    ///
+    func downloadAssistantAttachment(_ attachment: AssistantAttachment, of message: AssistantMessage, to destination: URL, force: Bool) async throws -> AssistantFile
+
+    ///
     /// Fetch the apps navigation entries the server advertises for the authenticated user.
     ///
     func navigation() async throws -> [NavigationItem]
