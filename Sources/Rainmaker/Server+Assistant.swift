@@ -89,6 +89,167 @@ public extension Server {
     }
 
     ///
+    /// Load messages of a chat session of Nextcloud Assistant, newest first in paging but oldest first within a page.
+    ///
+    /// The server skips the `skipped` newest messages and returns the `limit` newest of the remaining ones, ordered oldest first so that a page can be shown as it comes. Loading older messages means passing the number of messages already loaded as `skipped`.
+    ///
+    /// - Parameters:
+    ///     - sessionId: The ``AssistantSession/id`` of the session.
+    ///     - limit: The most messages to return.
+    ///     - skipped: How many of the newest messages to skip.
+    ///
+    /// - Returns: The messages, oldest first.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/notFound`` when the user has no session with this identifier.
+    ///     - The same errors as ``assistantSessions()`` otherwise.
+    ///
+    func assistantMessages(inSession sessionId: Int, limit: Int = 20, skippingNewest skipped: Int = 0) async throws -> [AssistantMessage] {
+        try requireCredentials()
+        logger.debug("Fetching \(limit) messages of Assistant chat session \(sessionId)...")
+
+        let queryItems = [URLQueryItem(name: "sessionId", value: "\(sessionId)"), URLQueryItem(name: "limit", value: "\(limit)"), URLQueryItem(name: "cursor", value: "\(skipped)")]
+        let request = try makeOCSRequest(for: "apps/assistant/chat/messages", method: .get, queryItems: queryItems)
+        let data = try await assistantResponse(for: request)
+
+        return try decodeAssistantPayload([AssistantMessage].self, from: data, describing: "a list of chat messages")
+    }
+
+    ///
+    /// Load one message of a chat session of Nextcloud Assistant, for example to pick up the transcript the server wrote into a voice message.
+    ///
+    /// - Parameters:
+    ///     - id: The ``AssistantMessage/id`` of the message.
+    ///     - sessionId: The ``AssistantSession/id`` of the session it belongs to.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/notFound`` when the session or the message does not exist.
+    ///     - The same errors as ``assistantSessions()`` otherwise.
+    ///
+    func assistantMessage(_ id: Int, inSession sessionId: Int) async throws -> AssistantMessage {
+        try requireCredentials()
+        logger.debug("Fetching message \(id) of Assistant chat session \(sessionId)...")
+
+        let request = try makeOCSRequest(for: "apps/assistant/chat/sessions/\(sessionId)/messages/\(id)", method: .get)
+        let data = try await assistantResponse(for: request)
+
+        return try decodeAssistantPayload(AssistantMessage.self, from: data, describing: "a chat message")
+    }
+
+    ///
+    /// Add a message of the user to a chat session of Nextcloud Assistant, without asking for an answer yet.
+    ///
+    /// Ask for the answer with ``requestAssistantReply(inSession:)`` afterwards. A voice message is sent with empty `content` and the uploaded recording as an ``AssistantAttachmentType/audio`` attachment.
+    ///
+    /// Unlike Assistant's web interface, this never asks the server to rename the session after the message.
+    ///
+    /// - Parameters:
+    ///     - content: The text of the message.
+    ///     - attachments: The files to attach.
+    ///     - sessionId: The ``AssistantSession/id`` of the session.
+    ///
+    /// - Returns: The stored message.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/notFound`` when the user has no session with this identifier.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` with `400` when the server refuses the message, for example for an attachment the user cannot access.
+    ///     - The same errors as ``assistantSessions()`` otherwise.
+    ///
+    func sendAssistantMessage(_ content: String, attachments: [AssistantAttachment] = [], toSession sessionId: Int) async throws -> AssistantMessage {
+        try requireCredentials()
+        logger.debug("Sending a message to Assistant chat session \(sessionId)...")
+
+        let body = AssistantMessageRequest(sessionId: sessionId, role: .human, content: content, attachments: attachments)
+        let request = try makeOCSRequest(for: "apps/assistant/chat/new_message", method: .put, jsonBody: body)
+        let data = try await assistantResponse(for: request)
+
+        return try decodeAssistantPayload(AssistantMessage.self, from: data, describing: "the stored chat message")
+    }
+
+    ///
+    /// Delete one message of a chat session of Nextcloud Assistant.
+    ///
+    /// - Parameters:
+    ///     - id: The ``AssistantMessage/id`` of the message.
+    ///     - sessionId: The ``AssistantSession/id`` of the session it belongs to.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/notFound`` when the session or the message does not exist.
+    ///     - The same errors as ``assistantSessions()`` otherwise.
+    ///
+    func deleteAssistantMessage(_ id: Int, inSession sessionId: Int) async throws {
+        try requireCredentials()
+        logger.debug("Deleting message \(id) of Assistant chat session \(sessionId)...")
+
+        let queryItems = [URLQueryItem(name: "messageId", value: "\(id)"), URLQueryItem(name: "sessionId", value: "\(sessionId)")]
+        let request = try makeOCSRequest(for: "apps/assistant/chat/delete_message", method: .delete, queryItems: queryItems)
+        _ = try await assistantResponse(for: request)
+    }
+
+    ///
+    /// Ask Nextcloud Assistant to answer the latest message of the user in a chat session.
+    ///
+    /// The answer is generated by a task processing task in the background, whose identifier this returns, and ``assistantReply(forTask:inSession:)`` reports on it. Which task type answers is up to the server: a voice message is answered by ``TaskType/audioToAudioChat`` when the server offers it, text by a chat task type.
+    ///
+    /// Keep the returned identifier for as long as the answer is pending: the server offers no reliable way to find a pending voice answer again.
+    ///
+    /// - Parameters:
+    ///     - sessionId: The ``AssistantSession/id`` of the session.
+    ///
+    /// - Returns: The identifier of the task generating the answer.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/notFound`` when the user has no session with this identifier.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` with `400` when the server cannot schedule the answer, for example while another answer is still pending.
+    ///     - The same errors as ``assistantSessions()`` otherwise.
+    ///
+    func requestAssistantReply(inSession sessionId: Int) async throws -> Int {
+        try requireCredentials()
+        logger.debug("Requesting an answer in Assistant chat session \(sessionId)...")
+
+        let request = try makeOCSRequest(for: "apps/assistant/chat/generate", method: .get, queryItems: [URLQueryItem(name: "sessionId", value: "\(sessionId)")])
+        let data = try await assistantResponse(for: request)
+
+        return try decodeAssistantPayload(AssistantGenerationResponse.Scheduled.self, from: data, describing: "the task generating the answer").taskId
+    }
+
+    ///
+    /// Report on an answer requested with ``requestAssistantReply(inSession:)``.
+    ///
+    /// This is a single request: a client polls it, for example once a second, until the answer is no longer pending.
+    ///
+    /// - Parameters:
+    ///     - taskId: The identifier ``requestAssistantReply(inSession:)`` returned.
+    ///     - sessionId: The ``AssistantSession/id`` of the session.
+    ///
+    /// - Returns: Whether the answer is pending, complete or failed.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/notFound`` when the session or the task does not exist.
+    ///     - The same errors as ``assistantSessions()`` otherwise.
+    ///
+    func assistantReply(forTask taskId: Int, inSession sessionId: Int) async throws -> AssistantReply {
+        try requireCredentials()
+
+        let queryItems = [URLQueryItem(name: "taskId", value: "\(taskId)"), URLQueryItem(name: "sessionId", value: "\(sessionId)")]
+        let request = try makeOCSRequest(for: "apps/assistant/chat/check_generation", method: .get, queryItems: queryItems)
+        let (data, urlResponse) = try await session.data(for: request)
+
+        switch (urlResponse as? HTTPURLResponse)?.statusCode {
+            case 417:
+                let pending = try decodeAssistantPayload(AssistantGenerationResponse.Pending.self, from: data, describing: "the state of the pending answer")
+                return .pending(slowPickup: pending.slowPickup ?? false)
+            case 400:
+                let failure = try? jsonDecoder.decode(AssistantGenerationResponse.Failure.self, from: data)
+                logger.debug("The answer of task \(taskId) failed.")
+                return .failed(userFacingMessage: failure?.userFacingErrorMessage)
+            default:
+                let data = try assistantResponse(answering: data, urlResponse)
+                return try .completed(decodeAssistantPayload(AssistantMessage.self, from: data, describing: "the answer"))
+        }
+    }
+
+    ///
     /// Send a request to Assistant's chat API and return the body of a successful answer.
     ///
     /// The chat endpoints live below the OCS root but answer with plain JSON instead of the OCS envelope, with the HTTP status as the outcome and `{"error": …}` as the body of a failure. A `404` which carries the OCS envelope instead comes from OCS itself, because no app serves the route, which is how a missing Assistant app is told apart from a missing session or message.
@@ -96,6 +257,13 @@ public extension Server {
     internal func assistantResponse(for request: URLRequest) async throws -> Data {
         let (data, urlResponse) = try await session.data(for: request)
 
+        return try assistantResponse(answering: data, urlResponse)
+    }
+
+    ///
+    /// Check an answer already received from Assistant's chat API the way ``assistantResponse(for:)`` does, returning its body when it is a success.
+    ///
+    internal func assistantResponse(answering data: Data, _ urlResponse: URLResponse) throws -> Data {
         guard let response = urlResponse as? HTTPURLResponse else {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to cast URLResponse to HTTPURLResponse.")
         }

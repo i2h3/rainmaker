@@ -117,6 +117,36 @@ protocol Serving: Sendable {
     func deleteAssistantSession(_ id: Int) async throws
 
     ///
+    /// Load messages of a chat session of Nextcloud Assistant.
+    ///
+    func assistantMessages(inSession sessionId: Int, limit: Int, skippingNewest skipped: Int) async throws -> [AssistantMessage]
+
+    ///
+    /// Load one message of a chat session of Nextcloud Assistant.
+    ///
+    func assistantMessage(_ id: Int, inSession sessionId: Int) async throws -> AssistantMessage
+
+    ///
+    /// Add a message of the user to a chat session of Nextcloud Assistant.
+    ///
+    func sendAssistantMessage(_ content: String, attachments: [AssistantAttachment], toSession sessionId: Int) async throws -> AssistantMessage
+
+    ///
+    /// Delete one message of a chat session of Nextcloud Assistant.
+    ///
+    func deleteAssistantMessage(_ id: Int, inSession sessionId: Int) async throws
+
+    ///
+    /// Ask Nextcloud Assistant to answer the latest message of the user in a chat session.
+    ///
+    func requestAssistantReply(inSession sessionId: Int) async throws -> Int
+
+    ///
+    /// Report on an answer requested with ``requestAssistantReply(inSession:)``.
+    ///
+    func assistantReply(forTask taskId: Int, inSession sessionId: Int) async throws -> AssistantReply
+
+    ///
     /// Fetch the apps navigation entries the server advertises for the authenticated user.
     ///
     func navigation() async throws -> [NavigationItem]

@@ -15,7 +15,49 @@ A route which does not exist, because the app is missing, is reported as ``Rainm
 Assistant keeps each conversation in an ``AssistantSession``.
 The server renames sessions on its own, from the first message or a generated title, so a client keeping track of a session stores its ``AssistantSession/id`` rather than looking it up by title.
 
+### Messages and Answers
+
+Messages come back as ``AssistantMessage`` values in pages, oldest first within a page, and older pages are loaded by skipping the messages already loaded.
+
+Assistant does not answer within a request.
+A client adds the user's message with ``Server/sendAssistantMessage(_:attachments:toSession:)``, asks for the answer with ``Server/requestAssistantReply(inSession:)``, which schedules a task, and polls ``Server/assistantReply(forTask:inSession:)`` until it is no longer ``AssistantReply/pending(slowPickup:)``:
+
+```swift
+let message = try await server.sendAssistantMessage("What is a cirrus cloud?", toSession: session.id)
+let task = try await server.requestAssistantReply(inSession: session.id)
+
+while true {
+    switch try await server.assistantReply(forTask: task, inSession: session.id) {
+        case .pending:
+            try await Task.sleep(for: .seconds(1))
+        case let .completed(answer):
+            print(answer.content)
+            return
+        case let .failed(userFacingMessage):
+            print(userFacingMessage ?? "No answer.")
+            return
+    }
+}
+```
+
+A voice message is sent with empty content and its uploaded recording as an ``AssistantAttachmentType/audio`` ``AssistantAttachment``.
+The server transcribes it, answers and speaks the answer in a single task, then writes the transcript into the user's message and attaches the spoken answer to its own.
+
 ## Topics
+
+### Messages and Answers
+
+- ``Server/assistantMessages(inSession:limit:skippingNewest:)``
+- ``Server/assistantMessage(_:inSession:)``
+- ``Server/sendAssistantMessage(_:attachments:toSession:)``
+- ``Server/deleteAssistantMessage(_:inSession:)``
+- ``Server/requestAssistantReply(inSession:)``
+- ``Server/assistantReply(forTask:inSession:)``
+- ``AssistantMessage``
+- ``AssistantRole``
+- ``AssistantAttachment``
+- ``AssistantAttachmentType``
+- ``AssistantReply``
 
 ### Sessions
 
