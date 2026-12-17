@@ -34,6 +34,7 @@ This is the only method currently supported.
 - <doc:UserNotifications>
 - <doc:WorkingWithNotes>
 - <doc:WorkingWithTalk>
+- <doc:WorkingWithAssistant>
 - <doc:Collectives>
 
 ### Errors

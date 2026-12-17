@@ -97,6 +97,26 @@ protocol Serving: Sendable {
     func taskTypes() async throws -> [TaskType]
 
     ///
+    /// List the chat sessions of Nextcloud Assistant the authenticated user has.
+    ///
+    func assistantSessions() async throws -> [AssistantSession]
+
+    ///
+    /// Create a chat session of Nextcloud Assistant for the authenticated user.
+    ///
+    func createAssistantSession(title: String?) async throws -> AssistantSession
+
+    ///
+    /// Change the title or the memory setting of a chat session of Nextcloud Assistant.
+    ///
+    func updateAssistantSession(_ id: Int, title: String?, isRemembered: Bool?) async throws
+
+    ///
+    /// Delete a chat session of Nextcloud Assistant together with all its messages.
+    ///
+    func deleteAssistantSession(_ id: Int) async throws
+
+    ///
     /// Fetch the apps navigation entries the server advertises for the authenticated user.
     ///
     func navigation() async throws -> [NavigationItem]
