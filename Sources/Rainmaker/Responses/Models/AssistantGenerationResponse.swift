@@ -35,6 +35,16 @@ struct AssistantGenerationResponse: Decodable {
     }
 
     ///
+    /// The part of a completed answer, or of the state of a session, which names the actions waiting for the user's confirmation.
+    ///
+    struct PendingActions: Decodable {
+        ///
+        /// The actions, or `nil` when none wait.
+        ///
+        let sessionAgencyPendingActions: [AssistantAction]?
+    }
+
+    ///
     /// The `400` answer when the task failed or was cancelled.
     ///
     struct Failure: Decodable {

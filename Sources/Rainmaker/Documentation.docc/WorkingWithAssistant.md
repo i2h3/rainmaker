@@ -43,6 +43,13 @@ while true {
 A voice message is sent with empty content and its uploaded recording as an ``AssistantAttachmentType/audio`` ``AssistantAttachment``.
 The server transcribes it, answers and speaks the answer in a single task, then writes the transcript into the user's message and attaches the spoken answer to its own.
 
+### Confirming Actions
+
+With Context Agent installed, Assistant can act on the user's behalf, for example by sending a message in Talk.
+It performs harmless actions right away, but stops at anything that reaches other people, takes something away or cannot be taken back, and ``Server/assistantReply(forTask:inSession:)`` then reports ``AssistantReply/needsConfirmation(_:actions:)`` with the ``AssistantAction`` values waiting.
+``Server/answerAssistantActions(confirming:inSession:)`` confirms or rejects them, and its answer can ask for the next confirmation.
+``Server/pendingAssistantActions(inSession:)`` finds waiting actions again, for example after a restart.
+
 ### Files
 
 A file is attached by uploading it first with ``Server/uploadAssistantFile(_:fileName:)-(URL,String?)``, which stores it in the folder `Assistant` of the user's files, where it stays.
@@ -63,6 +70,12 @@ A file is attached by uploading it first with ``Server/uploadAssistantFile(_:fil
 - ``AssistantAttachment``
 - ``AssistantAttachmentType``
 - ``AssistantReply``
+
+### Confirming Actions
+
+- ``Server/pendingAssistantActions(inSession:)``
+- ``Server/answerAssistantActions(confirming:inSession:)``
+- ``AssistantAction``
 
 ### Files
 

@@ -172,6 +172,16 @@ protocol Serving: Sendable {
     func assistantReply(forTask taskId: Int, inSession sessionId: Int) async throws -> AssistantReply
 
     ///
+    /// List the actions Context Agent waits for the user to confirm in a chat session of Nextcloud Assistant.
+    ///
+    func pendingAssistantActions(inSession sessionId: Int) async throws -> [AssistantAction]
+
+    ///
+    /// Confirm or reject all actions Context Agent waits for in a chat session of Nextcloud Assistant.
+    ///
+    func answerAssistantActions(confirming: Bool, inSession sessionId: Int) async throws -> Int
+
+    ///
     /// Upload a local file for Nextcloud Assistant and return the identifier to attach it to a message with.
     ///
     func uploadAssistantFile(_ source: URL, fileName: String?) async throws -> AssistantUpload

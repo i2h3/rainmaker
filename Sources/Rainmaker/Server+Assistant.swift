@@ -245,8 +245,62 @@ public extension Server {
                 return .failed(userFacingMessage: failure?.userFacingErrorMessage)
             default:
                 let data = try assistantResponse(answering: data, urlResponse)
-                return try .completed(decodeAssistantPayload(AssistantMessage.self, from: data, describing: "the answer"))
+                let message = try decodeAssistantPayload(AssistantMessage.self, from: data, describing: "the answer")
+                let actions = try decodeAssistantPayload(AssistantGenerationResponse.PendingActions.self, from: data, describing: "the actions of the answer").sessionAgencyPendingActions ?? []
+
+                return actions.isEmpty ? .completed(message) : .needsConfirmation(message, actions: actions)
         }
+    }
+
+    ///
+    /// List the actions Context Agent waits for the user to confirm in a chat session of Nextcloud Assistant, for example to offer them again after the app was restarted.
+    ///
+    /// - Parameters:
+    ///     - sessionId: The ``AssistantSession/id`` of the session.
+    ///
+    /// - Returns: The actions, empty when none wait.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/notFound`` when the user has no session with this identifier.
+    ///     - The same errors as ``assistantSessions()`` otherwise.
+    ///
+    func pendingAssistantActions(inSession sessionId: Int) async throws -> [AssistantAction] {
+        try requireCredentials()
+
+        let request = try makeOCSRequest(for: "apps/assistant/chat/check_session", method: .get, queryItems: [URLQueryItem(name: "sessionId", value: "\(sessionId)")])
+        let data = try await assistantResponse(for: request)
+
+        return try decodeAssistantPayload(AssistantGenerationResponse.PendingActions.self, from: data, describing: "the state of the session").sessionAgencyPendingActions ?? []
+    }
+
+    ///
+    /// Confirm or reject all actions Context Agent waits for in a chat session of Nextcloud Assistant, and have it go on.
+    ///
+    /// Like Assistant's web interface, this adds an empty message of the user, which only marks the answer and which clients do not show, and then asks for the next answer with the confirmation. Context Agent then performs or drops the actions and answers, which can be another ``AssistantReply/needsConfirmation(_:actions:)``.
+    ///
+    /// Sending an ordinary message instead rejects the actions as well.
+    ///
+    /// - Parameters:
+    ///     - confirming: Whether to perform the actions.
+    ///     - sessionId: The ``AssistantSession/id`` of the session.
+    ///
+    /// - Returns: The identifier of the task generating the next answer, which ``assistantReply(forTask:inSession:)`` reports on.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` with `400` when no actions wait in the session.
+    ///     - The same errors as ``requestAssistantReply(inSession:)`` otherwise.
+    ///
+    func answerAssistantActions(confirming: Bool, inSession sessionId: Int) async throws -> Int {
+        try requireCredentials()
+        logger.debug("\(confirming ? "Confirming" : "Rejecting") the pending actions of Assistant chat session \(sessionId)...")
+
+        _ = try await sendAssistantMessage("", toSession: sessionId)
+
+        let queryItems = [URLQueryItem(name: "sessionId", value: "\(sessionId)"), URLQueryItem(name: "agencyConfirm", value: confirming ? "1" : "0")]
+        let request = try makeOCSRequest(for: "apps/assistant/chat/generate", method: .get, queryItems: queryItems)
+        let data = try await assistantResponse(for: request)
+
+        return try decodeAssistantPayload(AssistantGenerationResponse.Scheduled.self, from: data, describing: "the task generating the answer").taskId
     }
 
     ///
