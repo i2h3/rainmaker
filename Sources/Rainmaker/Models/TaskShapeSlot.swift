@@ -6,7 +6,7 @@ import Foundation
 ///
 /// One input or output slot of a ``TaskType``, such as the text a speech is generated from or the audio a transcript is made of.
 ///
-/// The input and output of a task are keyed by the names under which a ``TaskType`` lists its slots.
+/// The ``ProcessingTask/input`` and ``ProcessingTask/output`` of a task are keyed by the names under which a ``TaskType`` lists its slots.
 ///
 public struct TaskShapeSlot: Model, Decodable, Hashable {
     ///

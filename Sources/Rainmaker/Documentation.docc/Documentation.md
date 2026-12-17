@@ -35,6 +35,7 @@ This is the only method currently supported.
 - <doc:WorkingWithNotes>
 - <doc:WorkingWithTalk>
 - <doc:WorkingWithAssistant>
+- <doc:RunningAITasks>
 - <doc:Collectives>
 
 ### Errors

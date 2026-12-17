@@ -11,7 +11,7 @@ A downstream project can declare a ``Capability`` of its own for anything this l
 It is also how a client finds out whether an app without a capability of its own, such as Collectives, is available.
 
 ``Server/taskTypes()`` lists the kinds of AI tasks the server can run, such as transcribing audio or answering in a chat, which no capability reveals.
-Features built on AI, such as those of Nextcloud Assistant behind the ``Assistant`` capability, depend on them.
+Features built on AI, such as those of Nextcloud Assistant behind the ``Assistant`` capability, depend on them, and <doc:RunningAITasks> runs such tasks directly.
 
 ## Topics
 
@@ -30,12 +30,6 @@ Features built on AI, such as those of Nextcloud Assistant behind the ``Assistan
 - ``Theming``
 - ``Trashing``
 - ``Version``
-
-### Task Types
-
-- ``Server/taskTypes()``
-- ``TaskType``
-- ``TaskShapeSlot``
 
 ### Navigation
 
