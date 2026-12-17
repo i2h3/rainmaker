@@ -10,7 +10,7 @@ import Foundation
 ///
 public struct TaskType: Model, Hashable, Identifiable {
     ///
-    /// The identifier of the task type, such as ``textToTextChat``, which is what a task is scheduled with.
+    /// The identifier of the task type, such as ``textToTextChat``, which ``Server/scheduleTask(ofType:input:appId:customId:includeWatermark:)`` takes.
     ///
     public let id: String
 
@@ -25,22 +25,22 @@ public struct TaskType: Model, Hashable, Identifiable {
     public let description: String
 
     ///
-    /// The input slots every task of this type requires, keyed by the name the input of a task uses.
+    /// The input slots every task of this type requires, keyed by the name ``ProcessingTask/input`` uses.
     ///
     public let inputShape: [String: TaskShapeSlot]
 
     ///
-    /// The input slots a task of this type may carry in addition, keyed by the name the input of a task uses.
+    /// The input slots a task of this type may carry in addition, keyed by the name ``ProcessingTask/input`` uses.
     ///
     public let optionalInputShape: [String: TaskShapeSlot]
 
     ///
-    /// The output slots every successful task of this type produces, keyed by the name the output of a task uses.
+    /// The output slots every successful task of this type produces, keyed by the name ``ProcessingTask/output`` uses.
     ///
     public let outputShape: [String: TaskShapeSlot]
 
     ///
-    /// The output slots a successful task of this type may produce in addition, keyed by the name the output of a task uses.
+    /// The output slots a successful task of this type may produce in addition, keyed by the name ``ProcessingTask/output`` uses.
     ///
     public let optionalOutputShape: [String: TaskShapeSlot]
 

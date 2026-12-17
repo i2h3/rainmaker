@@ -97,6 +97,31 @@ protocol Serving: Sendable {
     func taskTypes() async throws -> [TaskType]
 
     ///
+    /// Schedule a task of the server's AI task processing for the authenticated user.
+    ///
+    func scheduleTask(ofType type: String, input: [String: TaskValue], appId: String, customId: String?, includeWatermark: Bool) async throws -> ProcessingTask
+
+    ///
+    /// Report on a task of the server's AI task processing.
+    ///
+    func task(_ id: Int) async throws -> ProcessingTask
+
+    ///
+    /// Cancel a task of the server's AI task processing which has not ended yet.
+    ///
+    func cancelTask(_ id: Int) async throws
+
+    ///
+    /// Delete a task of the server's AI task processing.
+    ///
+    func deleteTask(_ id: Int) async throws
+
+    ///
+    /// Download an input or output file of a task of the server's AI task processing.
+    ///
+    func downloadTaskFile(_ fileId: Int, ofTask taskId: Int, to destination: URL, force: Bool) async throws -> String
+
+    ///
     /// List the chat sessions of Nextcloud Assistant the authenticated user has.
     ///
     func assistantSessions() async throws -> [AssistantSession]
