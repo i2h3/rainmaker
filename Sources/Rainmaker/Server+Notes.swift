@@ -1107,7 +1107,7 @@ extension Server {
     ///
     /// A new location in the temporary directory to stage the ``MultipartFormData`` body of an upload of an attachment at, which the caller removes once it has been sent.
     ///
-    private func makeMultipartStagingLocation() -> URL {
+    func makeMultipartStagingLocation() -> URL {
         fileManager.temporaryDirectory.appendingCompatibility(component: "Rainmaker-\(UUID().uuidString).multipart", directoryHint: .notDirectory)
     }
 
