@@ -92,6 +92,11 @@ protocol Serving: Sendable {
     func capabilities() async throws -> CapabilitySet
 
     ///
+    /// List the kinds of AI tasks the server can run for the authenticated user.
+    ///
+    func taskTypes() async throws -> [TaskType]
+
+    ///
     /// Fetch the apps navigation entries the server advertises for the authenticated user.
     ///
     func navigation() async throws -> [NavigationItem]
