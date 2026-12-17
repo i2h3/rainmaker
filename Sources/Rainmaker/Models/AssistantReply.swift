@@ -20,6 +20,11 @@ public enum AssistantReply: Hashable, Sendable {
     case completed(AssistantMessage)
 
     ///
+    /// The answer stops to have the user confirm the actions Context Agent wants to perform, which ``Server/answerAssistantActions(confirming:inSession:)`` confirms or rejects; the message carries what Assistant said alongside, which is often nothing.
+    ///
+    case needsConfirmation(AssistantMessage, actions: [AssistantAction])
+
+    ///
     /// Generating the answer failed or was cancelled, with a message for the user when the server provides one.
     ///
     /// The user's message stays in the session as it was, so asking for an answer again is possible.
