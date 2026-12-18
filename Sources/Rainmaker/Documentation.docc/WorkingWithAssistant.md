@@ -23,7 +23,7 @@ Assistant does not answer within a request.
 A client adds the user's message with ``Server/sendAssistantMessage(_:attachments:toSession:)``, asks for the answer with ``Server/requestAssistantReply(inSession:)``, which schedules a task, and polls ``Server/assistantReply(forTask:inSession:)`` until it is no longer ``AssistantReply/pending(slowPickup:)``:
 
 ```swift
-let message = try await server.sendAssistantMessage("What is a cirrus cloud?", toSession: session.id)
+let message = try await server.sendAssistantMessage("What is Nextcloud?", toSession: session.id)
 let task = try await server.requestAssistantReply(inSession: session.id)
 
 while true {

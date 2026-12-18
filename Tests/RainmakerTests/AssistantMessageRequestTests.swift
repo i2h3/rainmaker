@@ -22,12 +22,12 @@ import Testing
     ///
     /// A text answer as `check_generation` returns it once complete.
     ///
-    let completedAnswer = #"{"id":10,"session_id":3,"role":"assistant","content":"A cirrus cloud is a high-altitude, thin, and wispy cloud.","timestamp":1797498206,"ocp_task_id":7,"sources":"[]","reasoning":"","attachments":[],"sessionAgencyPendingActions":null}"#
+    let completedAnswer = #"{"id":10,"session_id":3,"role":"assistant","content":"Nextcloud is a self-hosted collaboration platform.","timestamp":1797498206,"ocp_task_id":7,"sources":"[]","reasoning":"","attachments":[],"sessionAgencyPendingActions":null}"#
 
     ///
     /// A spoken answer whose audio is the output of the message's own task.
     ///
-    let spokenAnswer = #"{"id":17,"session_id":6,"role":"assistant","content":"Cirrus clouds are thin because they consist of sparse ice crystals.","timestamp":1797501500,"ocp_task_id":21,"sources":"[\"Wikipedia\"]","reasoning":"","attachments":[{"type":"Audio","file_id":120,"remote_audio_id":"audio_abc"}],"sessionAgencyPendingActions":null}"#
+    let spokenAnswer = #"{"id":17,"session_id":6,"role":"assistant","content":"It keeps files, calendars and contacts on a server you control.","timestamp":1797501500,"ocp_task_id":21,"sources":"[\"Wikipedia\"]","reasoning":"","attachments":[{"type":"Audio","file_id":120,"remote_audio_id":"audio_abc"}],"sessionAgencyPendingActions":null}"#
 
     ///
     /// Create a server answering every request through `session`.

@@ -17,12 +17,12 @@ import Testing
     ///
     /// A text to speech task right after scheduling, with the defaults the server filled in.
     ///
-    let scheduled = #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"task":{"id":15,"type":"core:text2speech","lastUpdated":1797501303,"status":"STATUS_SCHEDULED","userId":"admin","appId":"cirra","input":{"voice":"voice_1787","speed":1,"input":"Hello, I am Cirra."},"output":null,"customId":"","completionExpectedAt":1797501363,"progress":null,"scheduledAt":1797501303,"startedAt":null,"endedAt":null,"allowCleanup":true,"includeWatermark":false,"userFacingErrorMessage":null,"preferStreaming":false}}}}"#
+    let scheduled = #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"task":{"id":15,"type":"core:text2speech","lastUpdated":1797501303,"status":"STATUS_SCHEDULED","userId":"admin","appId":"rainmaker","input":{"voice":"voice_1787","speed":1,"input":"Hello from Rainmaker."},"output":null,"customId":"","completionExpectedAt":1797501363,"progress":null,"scheduledAt":1797501303,"startedAt":null,"endedAt":null,"allowCleanup":true,"includeWatermark":false,"userFacingErrorMessage":null,"preferStreaming":false}}}}"#
 
     ///
     /// The same task once it succeeded.
     ///
-    let successful = #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"task":{"id":15,"type":"core:text2speech","lastUpdated":1797501306,"status":"STATUS_SUCCESSFUL","userId":"admin","appId":"cirra","input":{"voice":"voice_1787","speed":1,"input":"Hello, I am Cirra."},"output":{"speech":113},"customId":"","completionExpectedAt":1797501363,"progress":1,"scheduledAt":1797501303,"startedAt":1797501303,"endedAt":1797501306,"allowCleanup":true,"includeWatermark":false,"userFacingErrorMessage":null,"preferStreaming":false}}}}"#
+    let successful = #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"task":{"id":15,"type":"core:text2speech","lastUpdated":1797501306,"status":"STATUS_SUCCESSFUL","userId":"admin","appId":"rainmaker","input":{"voice":"voice_1787","speed":1,"input":"Hello from Rainmaker."},"output":{"speech":113},"customId":"","completionExpectedAt":1797501363,"progress":1,"scheduledAt":1797501303,"startedAt":1797501303,"endedAt":1797501306,"allowCleanup":true,"includeWatermark":false,"userFacingErrorMessage":null,"preferStreaming":false}}}}"#
 
     ///
     /// Create a server answering every request through `session`.
@@ -42,11 +42,11 @@ import Testing
     @Test("Schedules a task with its input")
     func schedule() async throws {
         let mock = MockRequesting(string: scheduled)
-        let task = try await makeServer(session: mock).scheduleTask(ofType: TaskType.textToSpeech, input: ["input": .string("Hello, I am Cirra.")], appId: "cirra", includeWatermark: false)
+        let task = try await makeServer(session: mock).scheduleTask(ofType: TaskType.textToSpeech, input: ["input": .string("Hello from Rainmaker.")], appId: "rainmaker", includeWatermark: false)
         let request = try #require(mock.requests.first)
         #expect(request.httpMethod == "POST")
         #expect(request.url?.path == "/ocs/v2.php/taskprocessing/schedule")
-        #expect(try jsonBody(of: request) as NSDictionary == ["type": "core:text2speech", "input": ["input": "Hello, I am Cirra."], "appId": "cirra", "includeWatermark": false] as NSDictionary)
+        #expect(try jsonBody(of: request) as NSDictionary == ["type": "core:text2speech", "input": ["input": "Hello from Rainmaker."], "appId": "rainmaker", "includeWatermark": false] as NSDictionary)
 
         #expect(task.id == 15)
         #expect(task.status == .scheduled)
@@ -59,7 +59,7 @@ import Testing
 
     @Test("File identifiers are sent as integers")
     func integerInput() throws {
-        let body = ScheduleTaskRequest(type: TaskType.audioToText, input: ["input": .number(116)], appId: "cirra", customId: "x", includeWatermark: true)
+        let body = ScheduleTaskRequest(type: TaskType.audioToText, input: ["input": .number(116)], appId: "rainmaker", customId: "x", includeWatermark: true)
         let json = try String(decoding: JSONEncoder().encode(body), as: UTF8.self)
         #expect(json.contains(#""input":{"input":116}"#))
     }
@@ -79,7 +79,7 @@ import Testing
     func noProvider() async {
         let mock = MockRequesting(string: #"{"ocs":{"meta":{"status":"failure","statuscode":412,"message":""},"data":{"message":"No suitable provider available"}}}"#, statusCode: 412)
         await #expect(throws: RainmakerError.unexpectedStatus(code: 412)) {
-            try await makeServer(session: mock).scheduleTask(ofType: TaskType.textToSpeech, input: ["input": .string("Hello")], appId: "cirra")
+            try await makeServer(session: mock).scheduleTask(ofType: TaskType.textToSpeech, input: ["input": .string("Hello")], appId: "rainmaker")
         }
     }
 

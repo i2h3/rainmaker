@@ -17,7 +17,7 @@ import Testing
     ///
     /// A session object as the server sends it.
     ///
-    let session = #"{"id":2,"user_id":"admin","title":"Cirra","timestamp":1797497285,"agency_conversation_token":null,"agency_pending_actions":null,"summary":null,"is_summary_up_to_date":false,"is_remembered":false,"assignment_id":null}"#
+    let session = #"{"id":2,"user_id":"admin","title":"Chat","timestamp":1797497285,"agency_conversation_token":null,"agency_pending_actions":null,"summary":null,"is_summary_up_to_date":false,"is_remembered":false,"assignment_id":null}"#
 
     ///
     /// The answer of a missing route, which comes from OCS itself rather than from the Assistant app.
@@ -48,17 +48,17 @@ import Testing
         #expect(request.url?.path == "/ocs/v2.php/apps/assistant/chat/sessions")
         #expect(request.url?.query == "isAssignment=false")
         #expect(request.value(forHTTPHeaderField: "OCS-APIRequest") == "true")
-        #expect(sessions == [AssistantSession(id: 2, title: "Cirra", creation: Date(timeIntervalSince1970: 1_797_497_285), isRemembered: false)])
+        #expect(sessions == [AssistantSession(id: 2, title: "Chat", creation: Date(timeIntervalSince1970: 1_797_497_285), isRemembered: false)])
     }
 
     @Test("Creates a session with a title")
     func create() async throws {
         let mock = MockRequesting(string: #"{"session":\#(session)}"#)
-        let created = try await makeServer(session: mock).createAssistantSession(title: "Cirra")
+        let created = try await makeServer(session: mock).createAssistantSession(title: "Chat")
         let request = try #require(mock.requests.first)
         #expect(request.httpMethod == "POST")
         #expect(request.url?.path == "/ocs/v2.php/apps/assistant/chat/sessions")
-        #expect(try jsonBody(of: request) as NSDictionary == ["title": "Cirra"] as NSDictionary)
+        #expect(try jsonBody(of: request) as NSDictionary == ["title": "Chat"] as NSDictionary)
         #expect(created.id == 2)
     }
 
