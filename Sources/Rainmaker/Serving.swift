@@ -142,6 +142,11 @@ protocol Serving: Sendable {
     func deleteAssistantSession(_ id: Int) async throws
 
     ///
+    /// Find the chat sessions of Nextcloud Assistant with messages containing a text.
+    ///
+    func searchAssistantMessages(_ query: String) async throws -> [AssistantSearchMatch]
+
+    ///
     /// Load messages of a chat session of Nextcloud Assistant.
     ///
     func assistantMessages(inSession sessionId: Int, limit: Int, skippingNewest skipped: Int) async throws -> [AssistantMessage]
