@@ -117,7 +117,7 @@ import Testing
     }
 
     @Test("Retrieving Anything Missing Is Not Found")
-    func retrieveMissing() async throws {
+    func retrieveMissing() async {
         // The notes app answers every failure with a bare not found status, and so does a server without the app.
         let session = MockRequesting(string: #"{"errorType":"Exception"}"#, statusCode: 404, headerFields: ["Content-Type": "application/json"])
 
@@ -127,7 +127,7 @@ import Testing
     }
 
     @Test("Retrieving From An Outdated App Is Reported As Such")
-    func retrieveFromOutdatedApp() async throws {
+    func retrieveFromOutdatedApp() async {
         // A release without the version 1.4 routes sends the request to its catch-all, which answers with an error and its version header.
         let session = MockRequesting(string: "[]", statusCode: 400, headerFields: ["X-Notes-API-Versions": "0.2, 1.3"])
 
@@ -137,7 +137,7 @@ import Testing
     }
 
     @Test("Retrieving With Another Failure Reports Its Status")
-    func retrieveWithOtherFailure() async throws {
+    func retrieveWithOtherFailure() async {
         let session = MockRequesting(string: "", statusCode: 500, headerFields: supportedHeaders)
 
         await #expect(throws: RainmakerError.unexpectedStatus(code: 500)) {
@@ -517,7 +517,7 @@ import Testing
     }
 
     @Test("Adding A Missing File Sends Nothing")
-    func addMissingFile() async throws {
+    func addMissingFile() async {
         let session = MockRequesting(string: #"{"filename":"x"}"#, headerFields: supportedHeaders)
 
         await #expect(throws: (any Error).self) {
@@ -528,7 +528,7 @@ import Testing
     }
 
     @Test("Adding To A Missing Note Is Not Found")
-    func addToMissingNote() async throws {
+    func addToMissingNote() async {
         let session = MockRequesting(string: #"{"errorType":"Exception"}"#, statusCode: 404, headerFields: supportedHeaders)
 
         await #expect(throws: RainmakerError.notFound) {
@@ -537,7 +537,7 @@ import Testing
     }
 
     @Test("Adding Under A Refused Name Reports Its Status")
-    func addUnderRefusedName() async throws {
+    func addUnderRefusedName() async {
         let session = MockRequesting(string: #"{"errorType":"Exception"}"#, statusCode: 400, headerFields: supportedHeaders)
 
         await #expect(throws: RainmakerError.unexpectedStatus(code: 400)) {
@@ -546,7 +546,7 @@ import Testing
     }
 
     @Test("Adding Requires A Path In Response")
-    func addWithoutPath() async throws {
+    func addWithoutPath() async {
         let session = MockRequesting(string: "[]", headerFields: supportedHeaders)
 
         await #expect {
@@ -604,7 +604,7 @@ import Testing
     }
 
     @Test("Deleting On An Older App Is Not Allowed")
-    func deleteOnOlderApp() async throws {
+    func deleteOnOlderApp() async {
         // Releases before 6.1.0 route no deletion of attachments, so the server refuses the method before the app is involved.
         let session = MockRequesting(string: "", statusCode: 405)
 
@@ -614,7 +614,7 @@ import Testing
     }
 
     @Test("Deleting Something Missing Is Not Found")
-    func deleteMissing() async throws {
+    func deleteMissing() async {
         let session = MockRequesting(string: #"{"errorType":"Exception"}"#, statusCode: 404, headerFields: supportedHeaders)
 
         await #expect(throws: RainmakerError.notFound) {
@@ -623,7 +623,7 @@ import Testing
     }
 
     @Test("Deleting From A Read-Only Note Is Refused")
-    func deleteFromReadOnlyNote() async throws {
+    func deleteFromReadOnlyNote() async {
         let session = MockRequesting(string: #"{"errorType":"Exception"}"#, statusCode: 403, headerFields: supportedHeaders)
 
         await #expect(throws: RainmakerError.readOnly) {
@@ -632,7 +632,7 @@ import Testing
     }
 
     @Test("Deleting Without The App Is Reported As Such")
-    func deleteWithoutApp() async throws {
+    func deleteWithoutApp() async {
         let session = MockRequesting(string: "", statusCode: 404)
 
         await #expect(throws: RainmakerError.appUnavailable(app: "notes")) {
@@ -643,7 +643,7 @@ import Testing
     // MARK: - Credentials
 
     @Test("Require Credentials")
-    func requireCredentials() async throws {
+    func requireCredentials() async {
         let session = MockRequesting(body: bytes)
         let server = makeServer(session: session, user: nil, password: nil)
         let destination = makeTemporaryLocation()

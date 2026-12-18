@@ -64,7 +64,7 @@ import Testing
     }
 
     @Test("A Missing Note Is Not Found")
-    func missingNote() async throws {
+    func missingNote() async {
         let session = MockRequesting(string: #"{"errorType":"OCA\\Notes\\Service\\NoteDoesNotExistException"}"#, statusCode: 404, headerFields: ["X-Notes-API-Versions": "0.2, 1.3, 1.4"])
 
         // The notes app answers this for an identifier it never assigned, for a deleted note and for a file which is not a note alike, and it adds its header to the answer.
@@ -74,7 +74,7 @@ import Testing
     }
 
     @Test("An Unavailable App Is Not Mistaken For A Missing Note")
-    func unavailableApp() async throws {
+    func unavailableApp() async {
         let session = MockRequesting(string: "<!DOCTYPE html><html><body>Not found</body></html>", statusCode: 404, headerFields: [:])
 
         // Without the header the route itself does not exist, which a client keeping its own copy must not take as a deleted note.
@@ -88,7 +88,7 @@ import Testing
     }
 
     @Test("An Outdated App Is Rejected")
-    func outdatedApp() async throws {
+    func outdatedApp() async {
         let session = MockRequesting(string: payload, headerFields: ["X-Notes-API-Versions": "0.2, 1.3"])
 
         await #expect(throws: RainmakerError.unsupportedAPIVersion(app: "notes", required: "1.4", advertised: ["0.2", "1.3"])) {
@@ -97,7 +97,7 @@ import Testing
     }
 
     @Test("A Success Without A Note Is A Decoding Failure")
-    func malformedNote() async throws {
+    func malformedNote() async {
         let session = MockRequesting(string: "[]", headerFields: supportedHeaders)
 
         await #expect {
@@ -112,7 +112,7 @@ import Testing
     }
 
     @Test("Not Modified Is Unexpected For An Unconditional Lookup")
-    func unexpectedNotModified() async throws {
+    func unexpectedNotModified() async {
         let session = MockRequesting(string: "", statusCode: 304, headerFields: ["X-Notes-API-Versions": "0.2, 1.3, 1.4"])
 
         // Only a conditional request can be answered with not modified, so anything else answering it is not what was asked for.
@@ -122,7 +122,7 @@ import Testing
     }
 
     @Test("A Lookup Requires Credentials")
-    func requiresCredentials() async throws {
+    func requiresCredentials() async {
         let session = MockRequesting(string: payload, headerFields: supportedHeaders)
         let server = Server(address: serverAddress, session: session, userAgent: "RainmakerTests")
 
@@ -211,7 +211,7 @@ import Testing
     }
 
     @Test("A Missing Note Is Not Found Whatever The Tag")
-    func conditionalMissingNote() async throws {
+    func conditionalMissingNote() async {
         let session = MockRequesting(string: #"{"errorType":"OCA\\Notes\\Service\\NoteDoesNotExistException"}"#, statusCode: 404, headerFields: ["X-Notes-API-Versions": "0.2, 1.3, 1.4"])
 
         // The server looks the note up before it compares tags, so a deleted note is never hidden behind nil.

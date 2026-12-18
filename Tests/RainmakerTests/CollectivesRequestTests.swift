@@ -101,7 +101,7 @@ import Testing
     // MARK: - Credentials
 
     @Test("Collective Listing Requires Credentials")
-    func requireCredentials() async throws {
+    func requireCredentials() async {
         let session = MockRequesting(string: noCollectives)
         let server = Server(address: serverAddress, password: nil, user: nil, session: session, userAgent: "RainmakerTests")
 
@@ -114,7 +114,7 @@ import Testing
     }
 
     @Test("Page Listing Requires Credentials")
-    func requirePagesCredentials() async throws {
+    func requirePagesCredentials() async {
         let session = MockRequesting(string: noPages)
         let server = Server(address: serverAddress, password: nil, user: nil, session: session, userAgent: "RainmakerTests")
 
@@ -128,7 +128,7 @@ import Testing
     // MARK: - Availability
 
     @Test("Unavailable App Is Not Found")
-    func unavailableApp() async throws {
+    func unavailableApp() async {
         // Without the collectives app installed and enabled the OCS route does not exist, which the server reports with an envelope of its own rather than with the app's.
         let body = #"{"ocs":{"meta":{"status":"failure","statuscode":998,"message":"Invalid query, please check the syntax."},"data":[]}}"#
         let server = makeServer(body: body, statusCode: 404)
@@ -139,7 +139,7 @@ import Testing
     }
 
     @Test("Unknown Collective Is Not Found")
-    func unknownCollective() async throws {
+    func unknownCollective() async {
         // A collective which does not exist, or which this account cannot reach, is answered with the very same status as an absent app, which is why the two are deliberately not told apart.
         let body = #"{"ocs":{"meta":{"status":"failure","statuscode":404,"message":"Collective not found: 999"},"data":[]}}"#
         let server = makeServer(body: body, statusCode: 404)
@@ -150,7 +150,7 @@ import Testing
     }
 
     @Test("Unexpected Status Is Reported As One")
-    func forbidden() async throws {
+    func forbidden() async {
         let body = #"{"ocs":{"meta":{"status":"failure","statuscode":403,"message":"Not permitted"},"data":[]}}"#
         let server = makeServer(body: body, statusCode: 403)
 
@@ -161,7 +161,7 @@ import Testing
     }
 
     @Test("Failed OCS Envelope Is A Decoding Failure")
-    func failedEnvelope() async throws {
+    func failedEnvelope() async {
         // A success status carrying a failed envelope is what OCS answers with in some error cases, so the envelope's own status has to be checked rather than trusted.
         let body = #"{"ocs":{"meta":{"status":"failure","statuscode":500,"message":"Something went wrong"},"data":{"collectives":[]}}}"#
         let server = makeServer(body: body)
@@ -264,7 +264,7 @@ import Testing
     }
 
     @Test("Malformed Success Response Is A Decoding Failure")
-    func malformedResponse() async throws {
+    func malformedResponse() async {
         let server = makeServer(body: "<!DOCTYPE html><html><body>Log in</body></html>")
 
         await #expect {

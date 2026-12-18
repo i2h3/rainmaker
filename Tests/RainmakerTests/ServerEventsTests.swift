@@ -224,7 +224,7 @@ import Testing
     }
 
     @Test("Ends On Unauthorized Discovery", .enabled(if: ServerEventCoordinator.platformSupportsWebSocket))
-    func endsOnUnauthorizedDiscovery() async throws {
+    func endsOnUnauthorizedDiscovery() async {
         let server = makeServer(session: MockRequesting(string: "unauthorized", statusCode: 401), webSocket: MockWebSocketConnecting(channels: []))
         let stream = makeStream(server: server, options: ServerEventOptions(subjects: [.notifications], emitConnectedOnStart: false))
 
@@ -311,7 +311,7 @@ import Testing
     #endif
 
     @Test("Ends Without Credentials")
-    func endsWithoutCredentials() async throws {
+    func endsWithoutCredentials() async {
         let server = makeServer(session: MockRequesting(string: capabilities(pushing: nil)), webSocket: MockWebSocketConnecting(channels: []), authenticated: false)
 
         // The public entry point finishes the stream immediately when no credentials are set.
