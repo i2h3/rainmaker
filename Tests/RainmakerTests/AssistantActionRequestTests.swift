@@ -17,7 +17,7 @@ import Testing
     ///
     /// The pending action as the server lists it, after it replaced the tool's name with a translated title and added an icon.
     ///
-    let action = #"{"name":"Send a message to a Talk conversation","args":{"conversation_name":"Alice","message":"Hello from Cirra.","silent":false,"recipients":["alice","bob"]},"id":"k70U3EG8h","type":"tool_call","impulse_radius":"external","destructive":false,"reversibility":"irreversible","item_count":1,"item_count_exact":true,"unchecked":[],"highlighted":["message"],"labels":{"conversation":"Alice"},"icon":"Send"}"#
+    let action = #"{"name":"Send a message to a Talk conversation","args":{"conversation_name":"Alice","message":"Hello from Rainmaker.","silent":false,"recipients":["alice","bob"]},"id":"k70U3EG8h","type":"tool_call","impulse_radius":"external","destructive":false,"reversibility":"irreversible","item_count":1,"item_count_exact":true,"unchecked":[],"highlighted":["message"],"labels":{"conversation":"Alice"},"icon":"Send"}"#
 
     ///
     /// Create a server answering every request through `session`.
@@ -51,7 +51,7 @@ import Testing
         #expect(action.id == "k70U3EG8h")
         #expect(action.name == "Send a message to a Talk conversation")
         #expect(action.icon == "Send")
-        #expect(action.arguments == ["conversation_name": "Alice", "message": "Hello from Cirra.", "silent": "false", "recipients": #"["alice","bob"]"#])
+        #expect(action.arguments == ["conversation_name": "Alice", "message": "Hello from Rainmaker.", "silent": "false", "recipients": #"["alice","bob"]"#])
         #expect(action.highlightedArguments == ["message"])
         #expect(action.labels == ["conversation": ["Alice"]])
         #expect(action.isDestructive == false)
@@ -74,7 +74,7 @@ import Testing
 
     @Test("Lists the pending actions of a session")
     func pending() async throws {
-        let mock = MockRequesting(string: #"{"messageTaskId":null,"titleTaskId":null,"sessionTitle":"Cirra","is_remembered":false,"sessionAgencyPendingActions":[\#(action)]}"#)
+        let mock = MockRequesting(string: #"{"messageTaskId":null,"titleTaskId":null,"sessionTitle":"Chat","is_remembered":false,"sessionAgencyPendingActions":[\#(action)]}"#)
         let actions = try await makeServer(session: mock).pendingAssistantActions(inSession: 3)
         let request = try #require(mock.requests.first)
         #expect(request.url?.path == "/ocs/v2.php/apps/assistant/chat/check_session")
@@ -84,7 +84,7 @@ import Testing
 
     @Test("No pending actions is an empty list")
     func noPending() async throws {
-        let mock = MockRequesting(string: #"{"messageTaskId":null,"titleTaskId":null,"sessionTitle":"Cirra","is_remembered":false,"sessionAgencyPendingActions":null}"#)
+        let mock = MockRequesting(string: #"{"messageTaskId":null,"titleTaskId":null,"sessionTitle":"Chat","is_remembered":false,"sessionAgencyPendingActions":null}"#)
         #expect(try await makeServer(session: mock).pendingAssistantActions(inSession: 3).isEmpty)
     }
 
