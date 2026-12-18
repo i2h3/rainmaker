@@ -228,7 +228,7 @@ import Testing
     }
 
     @Test("Searching Reports A Failure Status", arguments: [401, 404, 500])
-    func searchFailureStatus(statusCode: Int) async throws {
+    func searchFailureStatus(statusCode: Int) async {
         let body = #"{"ocs":{"meta":{"status":"failure","statuscode":997,"message":"Current user is not logged in"},"data":[]}}"#
         let session = MockRequesting(string: body, statusCode: statusCode)
 
@@ -238,7 +238,7 @@ import Testing
     }
 
     @Test("Searching With Something Other Than Matches Fails To Decode")
-    func searchUndecodable() async throws {
+    func searchUndecodable() async {
         let session = MockRequesting(string: "<!DOCTYPE html><html></html>", headerFields: ["Content-Type": "text/html"])
 
         await #expect {
@@ -253,7 +253,7 @@ import Testing
     }
 
     @Test("Searching With A Failed OCS Envelope Fails To Decode")
-    func searchFailedEnvelope() async throws {
+    func searchFailedEnvelope() async {
         // A success status carrying a failed envelope must not pass for a search without matches.
         let body = #"{"ocs":{"meta":{"status":"failure","statuscode":100,"message":"Broken"},"data":[]}}"#
         let session = MockRequesting(string: body)
@@ -303,7 +303,7 @@ import Testing
     }
 
     @Test("Creating A Conversation With An Unknown User Is Not Found")
-    func createNotFound() async throws {
+    func createNotFound() async {
         let body = #"{"ocs":{"meta":{"status":"failure","statuscode":404,"message":""},"data":[]}}"#
 
         await #expect(throws: RainmakerError.notFound) {
@@ -312,7 +312,7 @@ import Testing
     }
 
     @Test("Creating A Conversation Reports Another Failure Status", arguments: [400, 403])
-    func createFailureStatus(statusCode: Int) async throws {
+    func createFailureStatus(statusCode: Int) async {
         // The server answers `403` for the account's own identifier, for a user the account may not see and for an account which may not use Talk, while `400` stands for any other failure status.
         let body = #"{"ocs":{"meta":{"status":"failure","statuscode":400,"message":""},"data":{"error":"invite"}}}"#
 
@@ -326,7 +326,7 @@ import Testing
         #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":[]}}"#,
         #"{"ocs":{"meta":{"status":"failure","statuscode":100,"message":"Broken"},"data":{"id":7,"token":"q3x9pz2k","type":1,"displayName":"Alice Liddell","avatarVersion":"00000000","lastActivity":0,"unreadMessages":0,"unreadMention":false}}}"#,
     ])
-    func createUndecodable(body: String) async throws {
+    func createUndecodable(body: String) async {
         await #expect {
             _ = try await makeServer(session: MockRequesting(string: body)).createConversation(with: "alice")
         } throws: { error in
@@ -363,7 +363,7 @@ import Testing
     }
 
     @Test("Sending A Message Maps The Statuses Of The Chat", arguments: zip([403, 404, 412, 413, 507, 200], [RainmakerError.readOnly, .notFound, .unexpectedStatus(code: 412), .unexpectedStatus(code: 413), .insufficientStorage, .unexpectedStatus(code: 200)]))
-    func sendMessageFailureStatus(statusCode: Int, expected: RainmakerError) async throws {
+    func sendMessageFailureStatus(statusCode: Int, expected: RainmakerError) async {
         // A `200` is not what the chat answers a stored message with, so it is not taken for one either.
         let session = MockRequesting(string: #"{"ocs":{"meta":{"status":"failure","statuscode":0,"message":""},"data":[]}}"#, statusCode: statusCode)
 
@@ -421,7 +421,7 @@ import Testing
 
     /// A `200` is the expected status of a chat listing, so a failure envelope under it is covered by the failed-envelope test below rather than here.
     @Test("Loading Messages Maps The Statuses Of The Chat", arguments: zip([404, 412], [RainmakerError.notFound, .unexpectedStatus(code: 412)]))
-    func messagesFailureStatus(statusCode: Int, expected: RainmakerError) async throws {
+    func messagesFailureStatus(statusCode: Int, expected: RainmakerError) async {
         let session = MockRequesting(string: #"{"ocs":{"meta":{"status":"failure","statuscode":0,"message":""},"data":[]}}"#, statusCode: statusCode)
 
         await #expect(throws: expected) {
@@ -458,7 +458,7 @@ import Testing
         #expect(oldest.timestamp == Date(timeIntervalSince1970: 1_699_999_999))
     }
 
-    // Upstream answers an empty history with `304` and no body rather than `200` with an empty list.
+    /// Upstream answers an empty history with `304` and no body rather than `200` with an empty list.
     @Test("Loading Messages Of An Empty Conversation Returns None")
     func messagesEmpty() async throws {
         let messages = try await makeServer(session: MockRequesting(string: "", statusCode: 304)).messages(ofConversation: token, limit: 50)
@@ -467,7 +467,7 @@ import Testing
     }
 
     @Test("Loading Messages With A Failed OCS Envelope Fails To Decode")
-    func messagesFailedEnvelope() async throws {
+    func messagesFailedEnvelope() async {
         let session = MockRequesting(string: #"{"ocs":{"meta":{"status":"failure","statuscode":500,"message":"Something went wrong"},"data":[]}}"#)
 
         await #expect {
@@ -591,7 +591,7 @@ import Testing
     }
 
     @Test("Sending A Missing File Sends Nothing")
-    func sendMissingFile() async throws {
+    func sendMissingFile() async {
         let session = makeSendFileSession()
         let missing = FileManager.default.temporaryDirectory.appendingPathComponent("ConversationWritingRequestTests-\(UUID().uuidString).pdf")
 

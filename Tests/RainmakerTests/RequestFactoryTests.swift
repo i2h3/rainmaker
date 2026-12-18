@@ -186,7 +186,7 @@ import Testing
     }
 
     @Test("WebDAV Request Requires Credentials")
-    func webDAVRequestRequiresCredentials() throws {
+    func webDAVRequestRequiresCredentials() {
         let server = makeServer(user: nil, password: nil)
 
         #expect(throws: RainmakerError.credentialsRequired) {

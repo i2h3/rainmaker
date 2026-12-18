@@ -59,7 +59,7 @@ import Testing
     }
 
     @Test("Beginning On Something Other Than Nextcloud Fails To Decode")
-    func beginOnHTML() async throws {
+    func beginOnHTML() async {
         let session = MockRequesting(string: htmlPayload, headerFields: ["Content-Type": "text/html"])
 
         await #expect(throws: RainmakerError.responseDecodingFailed(reason: "The server did not answer with a login flow, so it is probably not a Nextcloud server.")) {
@@ -68,7 +68,7 @@ import Testing
     }
 
     @Test("Beginning On A Missing Endpoint Is Not Found")
-    func beginOnMissingEndpoint() async throws {
+    func beginOnMissingEndpoint() async {
         let session = MockRequesting(string: htmlPayload, statusCode: 404, headerFields: ["Content-Type": "text/html"])
 
         await #expect(throws: RainmakerError.notFound) {
@@ -77,7 +77,7 @@ import Testing
     }
 
     @Test("Beginning On A Failing Server Reports The Status")
-    func beginOnFailingServer() async throws {
+    func beginOnFailingServer() async {
         let session = MockRequesting(string: "", statusCode: 500)
 
         await #expect(throws: RainmakerError.unexpectedStatus(code: 500)) {
@@ -130,7 +130,7 @@ import Testing
     }
 
     @Test("Polling A Missing Endpoint Is Not Found")
-    func pollMissingEndpoint() async throws {
+    func pollMissingEndpoint() async {
         let session = MockRequesting(string: htmlPayload, statusCode: 404, headerFields: ["Content-Type": "text/html"])
 
         await #expect(throws: RainmakerError.notFound) {
@@ -139,7 +139,7 @@ import Testing
     }
 
     @Test("Polling A Failing Server Reports The Status")
-    func pollFailingServer() async throws {
+    func pollFailingServer() async {
         let session = MockRequesting(string: "", statusCode: 503)
 
         await #expect(throws: RainmakerError.unexpectedStatus(code: 503)) {
@@ -148,7 +148,7 @@ import Testing
     }
 
     @Test("Polling Something Other Than Credentials Fails To Decode")
-    func pollUndecodable() async throws {
+    func pollUndecodable() async {
         let session = MockRequesting(string: htmlPayload, headerFields: ["Content-Type": "text/html"])
 
         await #expect(throws: RainmakerError.responseDecodingFailed(reason: "The server did not answer with the result of the login flow.")) {

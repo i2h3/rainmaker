@@ -180,7 +180,7 @@ import Testing
     }
 
     @Test("Not Modified Is Unexpected For An Unconditional Request")
-    func notModifiedUnconditionally() async throws {
+    func notModifiedUnconditionally() async {
         let server = makeServer(session: MockRequesting(string: "", statusCode: 304, headerFields: ["X-Notes-API-Versions": "0.2, 1.3, 1.4"]))
 
         // Without a tag the server has no reason to answer not modified, so such an answer is not something to be passed off as either empty or absent changes.
@@ -190,7 +190,7 @@ import Testing
     }
 
     @Test("The Conditional Request Maps Statuses Like The Unconditional One")
-    func conditionalStatusMapping() async throws {
+    func conditionalStatusMapping() async {
         let unavailable = makeServer(session: MockRequesting(string: "", statusCode: 404, headerFields: [:]))
 
         await #expect(throws: RainmakerError.appUnavailable(app: "notes")) {
@@ -206,7 +206,7 @@ import Testing
     }
 
     @Test("The Conditional Request Requires Credentials")
-    func conditionalRequiresCredentials() async throws {
+    func conditionalRequiresCredentials() async {
         let session = MockRequesting(string: payload, headerFields: completeHeaders)
         let server = Server(address: serverAddress, password: nil, user: nil, session: session, userAgent: "RainmakerTests")
 
@@ -346,7 +346,7 @@ import Testing
     }
 
     @Test("Not Modified Is Unexpected For An Unconditional Chunk")
-    func notModifiedChunk() async throws {
+    func notModifiedChunk() async {
         let server = makeServer(session: MockRequesting(string: "", statusCode: 304, headerFields: ["X-Notes-API-Versions": "0.2, 1.3, 1.4"]))
 
         await #expect(throws: RainmakerError.unexpectedStatus(code: 304)) {
@@ -355,7 +355,7 @@ import Testing
     }
 
     @Test("Chunks Require Credentials")
-    func chunksRequireCredentials() async throws {
+    func chunksRequireCredentials() async {
         let session = MockRequesting(responder: makeThreeChunkResponder())
         let server = Server(address: serverAddress, password: nil, user: nil, session: session, userAgent: "RainmakerTests")
 
@@ -417,7 +417,7 @@ import Testing
     }
 
     @Test("The Stream Finishes By Throwing An Error Mid-Pass")
-    func streamErrorMidPass() async throws {
+    func streamErrorMidPass() async {
         let session = MockRequesting(responder: makeThreeChunkResponder(failingAt: "1700000000-1699999001-1"))
         let chunks = LockedValue([NoteChanges]())
 
@@ -500,7 +500,7 @@ import Testing
     }
 
     @Test("The Stream Stops When The Cursor Does Not Advance")
-    func streamStopsOnRepeatedCursor() async throws {
+    func streamStopsOnRepeatedCursor() async {
         var headers = completeHeaders
         headers["X-Notes-Chunk-Cursor"] = "1700000000-1699999001-1"
         headers["X-Notes-Chunk-Pending"] = "2"

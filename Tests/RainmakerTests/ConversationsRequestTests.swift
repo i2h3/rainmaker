@@ -145,7 +145,7 @@ import Testing
     // MARK: - Credentials
 
     @Test("Conversation Listing Requires Credentials")
-    func requireCredentials() async throws {
+    func requireCredentials() async {
         let session = MockRequesting(string: noConversations)
         let server = Server(address: serverAddress, password: nil, user: nil, session: session, userAgent: "RainmakerTests")
 
@@ -158,7 +158,7 @@ import Testing
     }
 
     @Test("Avatar Retrieval Requires Credentials")
-    func requireAvatarCredentials() async throws {
+    func requireAvatarCredentials() async {
         let session = MockRequesting(string: imageBytes)
         let server = Server(address: serverAddress, password: nil, user: nil, session: session, userAgent: "RainmakerTests")
 
@@ -172,7 +172,7 @@ import Testing
     // MARK: - Availability
 
     @Test("Unavailable App Is Not Found")
-    func unavailableApp() async throws {
+    func unavailableApp() async {
         // Without the Talk app installed and enabled the OCS route does not exist, which the server reports with an envelope of its own rather than with the app's.
         let body = #"{"ocs":{"meta":{"status":"failure","statuscode":998,"message":"Invalid query, please check the syntax."},"data":[]}}"#
         let server = makeServer(body: body, statusCode: 404)
@@ -183,7 +183,7 @@ import Testing
     }
 
     @Test("Unknown Conversation Is Not Found")
-    func unknownConversation() async throws {
+    func unknownConversation() async {
         // A conversation which does not exist, or which this account cannot reach, is answered with the very same status as an absent app, which is why the two are deliberately not told apart.
         let body = #"<?xml version="1.0"?><ocs><meta><status>failure</status><statuscode>404</statuscode></meta></ocs>"#
         let server = makeServer(body: body, statusCode: 404)
@@ -194,7 +194,7 @@ import Testing
     }
 
     @Test("Rejected Credentials Are Reported As A Status")
-    func rejectedCredentials() async throws {
+    func rejectedCredentials() async {
         // A revoked app password is not the same as an absent app, so it must not collapse into a not found error.
         let body = #"{"ocs":{"meta":{"status":"failure","statuscode":997,"message":"Current user is not logged in"},"data":[]}}"#
         let server = makeServer(body: body, statusCode: 401)
@@ -205,7 +205,7 @@ import Testing
     }
 
     @Test("Failed OCS Envelope Is A Decoding Failure")
-    func failedEnvelope() async throws {
+    func failedEnvelope() async {
         // A success status carrying a failed envelope is what OCS answers with in some error cases, so the envelope's own status has to be checked rather than trusted.
         let body = #"{"ocs":{"meta":{"status":"failure","statuscode":500,"message":"Something went wrong"},"data":[]}}"#
         let server = makeServer(body: body)
@@ -222,7 +222,7 @@ import Testing
     }
 
     @Test("Malformed Success Response Is A Decoding Failure")
-    func malformedResponse() async throws {
+    func malformedResponse() async {
         let server = makeServer(body: #"{"unexpected":true}"#)
 
         // A body which is not an OCS envelope must surface as an error rather than as an empty listing.
@@ -358,7 +358,7 @@ import Testing
     }
 
     @Test("Avatar Of An Unstated Type Is A Decoding Failure")
-    func avatarWithoutContentType() async throws {
+    func avatarWithoutContentType() async {
         let server = makeServer(body: imageBytes)
 
         // Guessing between a bitmap and an SVG document would be worse than reporting that the server did not say.

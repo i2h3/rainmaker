@@ -45,7 +45,7 @@ import Testing
     }
 
     @Test("Rejected Credentials Report The Status")
-    func rejectedCredentials() async throws {
+    func rejectedCredentials() async {
         let body = #"{"ocs":{"meta":{"status":"failure","statuscode":997,"message":"Current user is not logged in"},"data":[]}}"#
         let session = MockRequesting(string: body, statusCode: 401)
 
@@ -55,7 +55,7 @@ import Testing
     }
 
     @Test("A Missing Route Reports The Status")
-    func missingRoute() async throws {
+    func missingRoute() async {
         let session = MockRequesting(string: "<!DOCTYPE html><html></html>", statusCode: 404, headerFields: ["Content-Type": "text/html"])
 
         await #expect(throws: RainmakerError.unexpectedStatus(code: 404)) {
@@ -64,7 +64,7 @@ import Testing
     }
 
     @Test("Something Other Than Account Details Fails To Decode")
-    func undecodableBody() async throws {
+    func undecodableBody() async {
         let session = MockRequesting(string: "<!DOCTYPE html><html></html>", headerFields: ["Content-Type": "text/html"])
 
         await #expect(throws: RainmakerError.responseDecodingFailed(reason: "The server did not answer with the details of the current user.")) {
@@ -73,7 +73,7 @@ import Testing
     }
 
     @Test("A Failed OCS Request Fails To Decode")
-    func failedOCSRequest() async throws {
+    func failedOCSRequest() async {
         let body = #"{"ocs":{"meta":{"status":"failure","statuscode":100,"message":"Broken"},"data":{"id":"admin","displayname":"admin"}}}"#
         let session = MockRequesting(string: body)
 

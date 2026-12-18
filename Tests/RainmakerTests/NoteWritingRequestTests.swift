@@ -114,7 +114,7 @@ import Testing
     }
 
     @Test("Creating Without Room Is Reported As Such")
-    func createWithoutRoom() async throws {
+    func createWithoutRoom() async {
         let session = MockRequesting(string: #"{"errorType":"Exception"}"#, statusCode: 507, headerFields: supportedHeaders)
 
         await #expect(throws: RainmakerError.insufficientStorage) {
@@ -123,7 +123,7 @@ import Testing
     }
 
     @Test("Creating Requires A Note In Response")
-    func createWithoutNote() async throws {
+    func createWithoutNote() async {
         let session = MockRequesting(string: "[]", headerFields: supportedHeaders)
 
         await #expect {
@@ -138,7 +138,7 @@ import Testing
     }
 
     @Test("Creating Requires A Supported App")
-    func createOnOutdatedApp() async throws {
+    func createOnOutdatedApp() async {
         let session = MockRequesting(string: payload, headerFields: ["X-Notes-API-Versions": "0.2, 1.3"])
 
         await #expect(throws: RainmakerError.unsupportedAPIVersion(app: "notes", required: "1.4", advertised: ["0.2", "1.3"])) {
@@ -151,7 +151,7 @@ import Testing
     }
 
     @Test("Updating On An Outdated App Has Already Sent The Change")
-    func updateOnOutdatedApp() async throws {
+    func updateOnOutdatedApp() async {
         let session = MockRequesting(string: payload, headerFields: ["X-Notes-API-Versions": "0.2, 1.3"])
 
         await #expect(throws: RainmakerError.unsupportedAPIVersion(app: "notes", required: "1.4", advertised: ["0.2", "1.3"])) {
@@ -164,7 +164,7 @@ import Testing
     }
 
     @Test("Deleting On An Outdated App Has Already Sent The Deletion")
-    func deleteOnOutdatedApp() async throws {
+    func deleteOnOutdatedApp() async {
         let session = MockRequesting(string: "[]", headerFields: ["X-Notes-API-Versions": "0.2, 1.3"])
 
         await #expect(throws: RainmakerError.unsupportedAPIVersion(app: "notes", required: "1.4", advertised: ["0.2", "1.3"])) {
@@ -177,7 +177,7 @@ import Testing
     }
 
     @Test("A Success Not Sent By The Notes App Is A Decoding Failure")
-    func createAnsweredByProxy() async throws {
+    func createAnsweredByProxy() async {
         let session = MockRequesting(string: "<!DOCTYPE html><html><body>Log in</body></html>", headerFields: [:])
 
         // A login page an authenticating proxy answers with lacks the notes app's version header, which must not read as an outdated app.
@@ -286,7 +286,7 @@ import Testing
     }
 
     @Test("A Conflict Without A Note Is An Unexpected Status")
-    func conflictWithoutNote() async throws {
+    func conflictWithoutNote() async {
         let session = MockRequesting(string: #"{"errorType":"Exception"}"#, statusCode: 412, headerFields: supportedHeaders)
 
         // Without the current note there is nothing to resolve the conflict with, so the bare status is reported.
@@ -296,7 +296,7 @@ import Testing
     }
 
     @Test("A Conflict Not Sent By The Notes App Is An Unexpected Status")
-    func conflictFromElsewhere() async throws {
+    func conflictFromElsewhere() async {
         let session = MockRequesting(string: payload, statusCode: 412, headerFields: [:])
 
         // Only the notes app's own answer carries the meaning of a conflict, whatever the body looks like.
@@ -306,7 +306,7 @@ import Testing
     }
 
     @Test("Updating A Read-Only Note Is Refused")
-    func updateReadOnly() async throws {
+    func updateReadOnly() async {
         let session = MockRequesting(string: #"{"errorType":"Exception"}"#, statusCode: 403, headerFields: supportedHeaders)
 
         await #expect(throws: RainmakerError.readOnly) {
@@ -315,7 +315,7 @@ import Testing
     }
 
     @Test("Updating A Locked Note Is Reported As Such")
-    func updateLocked() async throws {
+    func updateLocked() async {
         let session = MockRequesting(string: #"{"errorType":"Exception"}"#, statusCode: 423, headerFields: supportedHeaders)
 
         await #expect(throws: RainmakerError.locked) {
@@ -324,7 +324,7 @@ import Testing
     }
 
     @Test("Updating A Missing Note Is Not Found")
-    func updateMissing() async throws {
+    func updateMissing() async {
         let session = MockRequesting(string: #"{"errorType":"Exception"}"#, statusCode: 404, headerFields: supportedHeaders)
 
         // The server looks the note up before it compares the tag, so a deleted note is never reported as a conflict.
@@ -352,7 +352,7 @@ import Testing
     }
 
     @Test("Deleting A Missing Note Is Not Found")
-    func deleteMissing() async throws {
+    func deleteMissing() async {
         let session = MockRequesting(string: #"{"errorType":"Exception"}"#, statusCode: 404, headerFields: supportedHeaders)
 
         await #expect(throws: RainmakerError.notFound) {
@@ -361,7 +361,7 @@ import Testing
     }
 
     @Test("Deleting Without The App Is Not Mistaken For A Missing Note")
-    func deleteWithoutApp() async throws {
+    func deleteWithoutApp() async {
         let session = MockRequesting(string: "<!DOCTYPE html><html><body>Not found</body></html>", statusCode: 404, headerFields: [:])
 
         await #expect(throws: RainmakerError.appUnavailable(app: "notes")) {
@@ -370,7 +370,7 @@ import Testing
     }
 
     @Test("Deleting A Read-Only Note Is Refused")
-    func deleteReadOnly() async throws {
+    func deleteReadOnly() async {
         let session = MockRequesting(string: #"{"errorType":"Exception"}"#, statusCode: 403, headerFields: supportedHeaders)
 
         await #expect(throws: RainmakerError.readOnly) {
@@ -433,7 +433,7 @@ import Testing
     }
 
     @Test("Changing Settings Without The App Is Reported As Such")
-    func updateSettingsWithoutApp() async throws {
+    func updateSettingsWithoutApp() async {
         let session = MockRequesting(string: "<!DOCTYPE html><html><body>Not found</body></html>", statusCode: 404, headerFields: [:])
 
         await #expect(throws: RainmakerError.appUnavailable(app: "notes")) {
@@ -442,7 +442,7 @@ import Testing
     }
 
     @Test("Changing Settings Requires A Supported App")
-    func updateSettingsOnOutdatedApp() async throws {
+    func updateSettingsOnOutdatedApp() async {
         let session = MockRequesting(string: settingsPayload, headerFields: ["X-Notes-API-Versions": "0.2, 1.3"])
 
         await #expect(throws: RainmakerError.unsupportedAPIVersion(app: "notes", required: "1.4", advertised: ["0.2", "1.3"])) {
@@ -457,7 +457,7 @@ import Testing
     // MARK: - Credentials
 
     @Test("Changes Require Credentials")
-    func requireCredentials() async throws {
+    func requireCredentials() async {
         let session = MockRequesting(string: payload, headerFields: supportedHeaders)
         let server = makeServer(session: session, user: nil, password: nil)
 

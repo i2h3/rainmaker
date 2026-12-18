@@ -180,7 +180,7 @@ import Testing
     }
 
     @Test("A Summary Without An Entity Tag Fails To Decode")
-    func malformedSummary() async throws {
+    func malformedSummary() async {
         let malformed = #"[{"id":7,"readonly":false,"modified":1700000000,"title":"Changed","category":"","favorite":false}]"#
         let server = makeServer(session: MockRequesting(string: malformed, headerFields: completeHeaders))
 
@@ -225,7 +225,7 @@ import Testing
     }
 
     @Test("Not Modified Is Unexpected For An Unconditional Request")
-    func notModifiedUnconditionally() async throws {
+    func notModifiedUnconditionally() async {
         let server = makeServer(session: MockRequesting(string: "", statusCode: 304, headerFields: ["X-Notes-API-Versions": "0.2, 1.3, 1.4"]))
 
         await #expect(throws: RainmakerError.unexpectedStatus(code: 304)) {
@@ -250,7 +250,7 @@ import Testing
     // MARK: - Statuses
 
     @Test("Maps Statuses Like The Listings Of Notes With Their Text")
-    func statusMapping() async throws {
+    func statusMapping() async {
         let unavailable = makeServer(session: MockRequesting(string: "", statusCode: 404, headerFields: [:]))
 
         await #expect(throws: RainmakerError.appUnavailable(app: "notes")) {
@@ -270,7 +270,7 @@ import Testing
     }
 
     @Test("Every Summary Listing Requires Credentials")
-    func requireCredentials() async throws {
+    func requireCredentials() async {
         let session = MockRequesting(responder: makeTwoChunkResponder())
         let server = Server(address: serverAddress, password: nil, user: nil, session: session, userAgent: "RainmakerTests")
 

@@ -133,7 +133,7 @@ import Testing
     // MARK: - Availability And Version
 
     @Test("Unavailable App Is Reported As Such")
-    func unavailableApp() async throws {
+    func unavailableApp() async {
         let server = makeServer(body: "<!DOCTYPE html><html><body>Not found</body></html>", statusCode: 404, headerFields: [:])
 
         // Without the notes app installed and enabled the route does not exist at all, and the server answers on its own behalf without the header the app adds. Reporting that as a missing note would make a client keeping its own copy delete its notes because the app went away.
@@ -143,7 +143,7 @@ import Testing
     }
 
     @Test("Unavailable App Is Reported As Such By Every Notes Feature")
-    func unavailableAppEverywhere() async throws {
+    func unavailableAppEverywhere() async {
         let server = makeServer(body: "", statusCode: 404, headerFields: [:])
 
         await #expect(throws: RainmakerError.appUnavailable(app: "notes")) {
@@ -156,7 +156,7 @@ import Testing
     }
 
     @Test("Missing Note Is Not Found")
-    func missingNote() async throws {
+    func missingNote() async {
         let server = makeServer(body: #"{"message":"Note does not exist"}"#, statusCode: 404)
 
         // A not found status the notes app sends itself carries its header and concerns the subject of the request rather than the app.
@@ -166,7 +166,7 @@ import Testing
     }
 
     @Test("App Older Than The Minimum API Version Is Rejected")
-    func outdatedApp() async throws {
+    func outdatedApp() async {
         let server = makeServer(body: emptyList, headerFields: ["X-Notes-API-Versions": "0.2, 1.3"])
         let expected = RainmakerError.unsupportedAPIVersion(app: "notes", required: "1.4", advertised: ["0.2", "1.3"])
 
@@ -177,7 +177,7 @@ import Testing
     }
 
     @Test("Missing Version Header Is A Decoding Failure")
-    func missingVersionHeader() async throws {
+    func missingVersionHeader() async {
         let server = makeServer(body: emptyList, headerFields: [:])
 
         // Every response of the notes app advertises its API versions, so a success without them was not sent by the app at all and says nothing about its version.
@@ -193,7 +193,7 @@ import Testing
     }
 
     @Test("A Login Page Of A Proxy Is A Decoding Failure")
-    func proxyLoginPage() async throws {
+    func proxyLoginPage() async {
         let server = makeServer(body: "<!DOCTYPE html><html><body>Log in</body></html>", headerFields: [:])
 
         // An authenticating proxy or a maintenance page answers on the notes app's behalf without its header, which must not be reported as an outdated app the user would be told to update.
@@ -209,7 +209,7 @@ import Testing
     }
 
     @Test("The Minimum API Version Is Accepted")
-    func minimumVersion() async throws {
+    func minimumVersion() async {
         let server = makeServer(body: emptyList, headerFields: ["X-Notes-API-Versions": "0.2, 1.4"])
 
         // The requirement is a floor, so an app serving exactly it has to work.
@@ -219,7 +219,7 @@ import Testing
     }
 
     @Test("A Newer Major API Version Alone Does Not Satisfy The Requirement")
-    func newerMajorVersion() async throws {
+    func newerMajorVersion() async {
         let server = makeServer(body: emptyList, headerFields: ["X-Notes-API-Versions": "2.0"])
         let expected = RainmakerError.unsupportedAPIVersion(app: "notes", required: "1.4", advertised: ["2.0"])
 
@@ -230,7 +230,7 @@ import Testing
     }
 
     @Test("The Requirement Is Enforced On The Settings Lookup Too")
-    func outdatedAppOnSettings() async throws {
+    func outdatedAppOnSettings() async {
         let server = makeServer(body: #"{"notesPath":"Notes","fileSuffix":".md"}"#, headerFields: ["X-Notes-API-Versions": "0.2"])
         let expected = RainmakerError.unsupportedAPIVersion(app: "notes", required: "1.4", advertised: ["0.2"])
 
@@ -240,7 +240,7 @@ import Testing
     }
 
     @Test("The Requirement Is Enforced On Incremental Retrieval Too")
-    func outdatedAppOnIncrementalRetrieval() async throws {
+    func outdatedAppOnIncrementalRetrieval() async {
         let server = makeServer(body: emptyList, headerFields: ["X-Notes-API-Versions": "0.2"])
         let expected = RainmakerError.unsupportedAPIVersion(app: "notes", required: "1.4", advertised: ["0.2"])
 
@@ -279,7 +279,7 @@ import Testing
         (423, RainmakerError.locked),
         (507, RainmakerError.insufficientStorage),
     ])
-    func statusWithHeader(statusCode: Int, expected: RainmakerError) async throws {
+    func statusWithHeader(statusCode: Int, expected: RainmakerError) async {
         let server = makeServer(body: #"{"message":"Failure"}"#, statusCode: statusCode)
 
         // Only a response the notes app sends itself carries its header, so only then does the status say something about a note.
@@ -289,7 +289,7 @@ import Testing
     }
 
     @Test("Statuses Without The Notes App Header Stay Unexpected", arguments: [403, 412, 423, 507])
-    func statusWithoutHeader(statusCode: Int) async throws {
+    func statusWithoutHeader(statusCode: Int) async {
         let server = makeServer(body: "<!DOCTYPE html><html><body>Failure</body></html>", statusCode: statusCode, headerFields: [:])
 
         // A proxy or the server itself answering on the app's behalf says nothing about notes, so the status is passed on as it is.
@@ -299,7 +299,7 @@ import Testing
     }
 
     @Test("A Conflict Carries The Current Note")
-    func conflictWithNote() async throws {
+    func conflictWithNote() async {
         let payload = #"{"id":7,"etag":"9cf1","readonly":false,"modified":1700000000,"title":"Current","category":"","content":"text","favorite":false,"error":false,"errorType":""}"#
         let server = makeServer(body: payload, statusCode: 412)
 
@@ -316,7 +316,7 @@ import Testing
     }
 
     @Test("A Conflict Without A Note Stays Unexpected")
-    func conflictWithoutNote() async throws {
+    func conflictWithoutNote() async {
         let server = makeServer(body: #"{"message":"Failure"}"#, statusCode: 412)
 
         await #expect(throws: RainmakerError.unexpectedStatus(code: 412)) {
@@ -325,7 +325,7 @@ import Testing
     }
 
     @Test("A Method The Endpoint Does Not Route Is Not Allowed", arguments: [true, false])
-    func methodNotAllowed(withHeader: Bool) async throws {
+    func methodNotAllowed(withHeader: Bool) async {
         let server = makeServer(body: "", statusCode: 405, headerFields: withHeader ? supportedHeaders : [:])
 
         // The server answers this before the notes app is involved, so the header is not there to gate it.
@@ -335,7 +335,7 @@ import Testing
     }
 
     @Test("Not Modified Is Unexpected For An Unconditional Request")
-    func notModifiedUnconditionally() async throws {
+    func notModifiedUnconditionally() async {
         let server = makeServer(body: "", statusCode: 304)
 
         await #expect(throws: RainmakerError.unexpectedStatus(code: 304)) {
@@ -344,7 +344,7 @@ import Testing
     }
 
     @Test("Rejected Credentials Stay Unexpected")
-    func rejectedCredentials() async throws {
+    func rejectedCredentials() async {
         let server = makeServer(body: #"{"message":"Current user is not logged in"}"#, statusCode: 401, headerFields: [:])
 
         // The event stream recognizes rejected credentials by exactly this error, so it must not be mapped onto anything else.
@@ -375,7 +375,7 @@ import Testing
     // MARK: - Decoding
 
     @Test("Malformed Success Response Is A Decoding Failure")
-    func malformedResponse() async throws {
+    func malformedResponse() async {
         let server = makeServer(body: "<!DOCTYPE html><html><body>Log in</body></html>")
 
         // This endpoint carries no OCS envelope whose status could vouch for the payload, so a success response which carries the notes app's header but a body other than notes has to surface as a library error rather than as an opaque Foundation one.
@@ -391,7 +391,7 @@ import Testing
     }
 
     @Test("A Note Without The Required Fields Is A Decoding Failure")
-    func noteWithoutRequiredFields() async throws {
+    func noteWithoutRequiredFields() async {
         let payload = #"[{"id":76,"modified":1376753464,"title":"New note","category":"sub-directory","content":"New note","favorite":false}]"#
         let server = makeServer(body: payload)
 
@@ -464,7 +464,7 @@ import Testing
     }
 
     @Test("A Malformed Note Is Not Mistaken For A Pruned One")
-    func malformedNoteIsNotPruned() async throws {
+    func malformedNoteIsNotPruned() async {
         let payload = #"[{"id":1,"title":"Missing everything else"}]"#
         let server = makeServer(body: payload)
 
