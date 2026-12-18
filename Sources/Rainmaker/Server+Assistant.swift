@@ -89,6 +89,36 @@ public extension Server {
     }
 
     ///
+    /// The fewest characters, counted as Unicode scalars after trimming white space, a query of ``searchAssistantMessages(_:)`` needs.
+    ///
+    static let minimumAssistantSearchLength = 3
+
+    ///
+    /// Find the chat sessions of Nextcloud Assistant with messages containing a text, as the search field of Assistant's web interface does.
+    ///
+    /// The server compares the text with the content of the user's and Assistant's messages, ignoring case, but not with the titles of the sessions. Sessions created for assignments are not searched. Nextcloud Assistant offers the search from release 4.3.0 on, and an older release answers as if the app were missing.
+    ///
+    /// - Parameters:
+    ///     - query: The text to search for, at least ``minimumAssistantSearchLength`` characters long after trimming white space.
+    ///
+    /// - Returns: One match for each session with matching messages, in no particular order.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` with `400` when the query is too short.
+    ///     - ``RainmakerError/appUnavailable(app:)`` when the Assistant app is not available on the server or is older than 4.3.0.
+    ///     - The same errors as ``assistantSessions()`` otherwise.
+    ///
+    func searchAssistantMessages(_ query: String) async throws -> [AssistantSearchMatch] {
+        try requireCredentials()
+        logger.debug("Searching the messages of the Assistant chat sessions...")
+
+        let request = try makeOCSRequest(for: "apps/assistant/chat/search", method: .get, queryItems: [URLQueryItem(name: "query", value: query), URLQueryItem(name: "isAssignment", value: "false")])
+        let data = try await assistantResponse(for: request)
+
+        return try decodeAssistantPayload([AssistantSearchMatch].self, from: data, describing: "a list of search matches")
+    }
+
+    ///
     /// Load messages of a chat session of Nextcloud Assistant, newest first in paging but oldest first within a page.
     ///
     /// The server skips the `skipped` newest messages and returns the `limit` newest of the remaining ones, ordered oldest first so that a page can be shown as it comes. Loading older messages means passing the number of messages already loaded as `skipped`.

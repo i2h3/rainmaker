@@ -14,6 +14,7 @@ A route which does not exist, because the app is missing, is reported as ``Rainm
 
 Assistant keeps each conversation in an ``AssistantSession``.
 The server renames sessions on its own, from the first message or a generated title, so a client keeping track of a session stores its ``AssistantSession/id`` rather than looking it up by title.
+``Server/searchAssistantMessages(_:)`` finds the sessions with messages containing a text, as the search field of Assistant's web interface does, and returns an ``AssistantSearchMatch`` for each.
 
 ### Messages and Answers
 
@@ -91,4 +92,7 @@ A file is attached by uploading it first with ``Server/uploadAssistantFile(_:fil
 - ``Server/createAssistantSession(title:)``
 - ``Server/updateAssistantSession(_:title:isRemembered:)``
 - ``Server/deleteAssistantSession(_:)``
+- ``Server/searchAssistantMessages(_:)``
+- ``Server/minimumAssistantSearchLength``
 - ``AssistantSession``
+- ``AssistantSearchMatch``

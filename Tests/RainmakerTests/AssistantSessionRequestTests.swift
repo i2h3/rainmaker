@@ -81,6 +81,25 @@ import Testing
         #expect(request.url?.path == "/ocs/v2.php/apps/assistant/chat/sessions/2")
     }
 
+    @Test("Searches messages outside assignments")
+    func search() async throws {
+        let mock = MockRequesting(string: #"[{"session_id":2,"count":3,"last_match_id":17}]"#)
+        let matches = try await makeServer(session: mock).searchAssistantMessages("release notes")
+        let request = try #require(mock.requests.first)
+        #expect(request.httpMethod == "GET")
+        #expect(request.url?.path == "/ocs/v2.php/apps/assistant/chat/search")
+        #expect(request.url?.query == "query=release%20notes&isAssignment=false")
+        #expect(matches == [AssistantSearchMatch(sessionId: 2, messageCount: 3, newestMessageId: 17)])
+    }
+
+    @Test("A too short search query is refused")
+    func shortSearch() async {
+        let mock = MockRequesting(string: #"{"error":"The search query must be at least 3 characters long"}"#, statusCode: 400)
+        await #expect(throws: RainmakerError.unexpectedStatus(code: 400)) {
+            try await makeServer(session: mock).searchAssistantMessages("ci")
+        }
+    }
+
     @Test("A missing session is not found")
     func missingSession() async {
         let mock = MockRequesting(string: #"{"error":"Session not found"}"#, statusCode: 404)
