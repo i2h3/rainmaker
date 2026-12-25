@@ -2619,6 +2619,7 @@ extension Server: Serving {
     /// This is the second step of a login through a QR code of the server web UI, which hands a client a one-time token instead of an app password: the client creates a ``Server`` whose ``user`` is the login name and whose ``password`` is the one-time token from the scanned payload, and calls this method once to mint the permanent app password.
     /// The token is single-use and lives at least 120 seconds, so the exchange must happen exactly once and soon after the code was scanned; the one-time token is discarded afterwards and never stored.
     /// Any other request with the token uses it up as well, so a client calls ``capabilities()`` on a ``Server`` without credentials before the exchange, never on this one.
+    /// An answer which gets lost on its way uses the token up as well, so the user needs a new code then.
     ///
     /// This is a single request which runs within the calling task, so cancelling that task cancels it.
     ///
@@ -2626,9 +2627,9 @@ extension Server: Serving {
     ///
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
-    ///     - ``RainmakerError/oneTimeTokenRejected`` when the server answers `401`, which it does for a token which expired, was already exchanged, is invalid or belongs to another login name, or `403`, which it does for an app password or the password of the account.
+    ///     - ``RainmakerError/oneTimeTokenRejected`` when the server answers `401`, which it does for a token which expired, was already exchanged, is invalid or belongs to another login name, or `403`, which it does for an app password or the password of the account. Nextcloud 33.0.0 to 33.0.6, 34.0.0 and 34.0.1 also reject every account with two-factor authentication.
     ///     - ``RainmakerError/notFound`` when the server answers `404`, which means the endpoint does not exist, because the server is older than Nextcloud 33 or the address does not point to a Nextcloud server.
-    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other status than `200`, `401`, `403` and `404`.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other status than `200`, `401`, `403` and `404`, such as `429` after several rejected tokens from the same address.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the server answers with something other than an app password.
     ///
     public func exchangeOneTimeToken() async throws -> String {
