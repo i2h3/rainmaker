@@ -883,18 +883,29 @@ public final class Server: Sendable {
     /// This is the shared implementation behind ``makeWebDAVRequest(for:method:)`` and the trash bin operations, which target a different WebDAV root than the account's files.
     ///
     private func makeWebDAVRequest(for url: URL, method: Method) throws -> URLRequest {
-        guard let user, let password else {
-            throw RainmakerError.credentialsRequired
-        }
-
-        let encodedCredentials = Data("\(user):\(password)".utf8).base64EncodedString()
+        try requireCredentials()
 
         var request = makeRequest(for: url, method: method)
         request.setValue("application/xml", forHTTPHeaderField: "Accept")
         request.setValue("application/xml", forHTTPHeaderField: "Content-Type")
-        request.setValue("Basic \(encodedCredentials)", forHTTPHeaderField: "Authorization")
+        addCredentials(to: &request)
 
         return request
+    }
+
+    ///
+    /// Attach the credentials to `request`, if there are any.
+    ///
+    /// The server answers refused credentials with a challenge, and `URLSession` then sends the same request once more by itself, which the server counts as another failed log in until it locks out every client behind the same internet address.
+    /// A request which claims to come from a script gets a challenge `URLSession` does not know, and is sent only once.
+    ///
+    private func addCredentials(to request: inout URLRequest) {
+        guard let user, let password else {
+            return
+        }
+
+        request.setValue("Basic \(Data("\(user):\(password)".utf8).base64EncodedString())", forHTTPHeaderField: "Authorization")
+        request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
     }
 
     // MARK: - Initializers
@@ -2122,10 +2133,7 @@ extension Server: Serving {
         request.setValue("*/*", forHTTPHeaderField: "Accept")
 
         // This route is not served through OCS, so credentials are attached here rather than by a request builder which does it on the caller's behalf.
-        if let user, let password {
-            let encodedCredentials = Data("\(user):\(password)".utf8).base64EncodedString()
-            request.setValue("Basic \(encodedCredentials)", forHTTPHeaderField: "Authorization")
-        }
+        addCredentials(to: &request)
 
         let (data, urlResponse) = try await session.data(for: request)
 
@@ -2404,10 +2412,7 @@ extension Server: Serving {
         var request = makeRequest(for: components?.url ?? url, method: method)
         request.setValue("true", forHTTPHeaderField: "OCS-APIRequest")
 
-        if let user, let password {
-            let encodedCredentials = Data("\(user):\(password)".utf8).base64EncodedString()
-            request.setValue("Basic \(encodedCredentials)", forHTTPHeaderField: "Authorization")
-        }
+        addCredentials(to: &request)
 
         return request
     }
@@ -2440,10 +2445,7 @@ extension Server: Serving {
 
         var request = makeRequest(for: components?.url ?? url, method: method)
 
-        if let user, let password {
-            let encodedCredentials = Data("\(user):\(password)".utf8).base64EncodedString()
-            request.setValue("Basic \(encodedCredentials)", forHTTPHeaderField: "Authorization")
-        }
+        addCredentials(to: &request)
 
         return request
     }

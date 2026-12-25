@@ -38,6 +38,7 @@ import Testing
         #expect(headers?["Accept"] == "application/json")
         #expect(headers?["User-Agent"] == "RainmakerTests")
         #expect(headers?["Authorization"] == expectedBasicAuthorization)
+        #expect(headers?["X-Requested-With"] == "XMLHttpRequest")
 
         // An app's own API is not reachable through OCS, so the header announcing an OCS request must not be sent.
         #expect(headers?["OCS-APIRequest"] == nil)
@@ -50,6 +51,7 @@ import Testing
 
         // Whether an app route needs credentials is up to the app, so the request is still built, just without an `Authorization` header.
         #expect(request.allHTTPHeaderFields?["Authorization"] == nil)
+        #expect(request.allHTTPHeaderFields?["X-Requested-With"] == nil)
     }
 
     @Test("App Request With Query Items")
@@ -113,6 +115,7 @@ import Testing
         #expect(headers?["Accept"] == "application/json")
         #expect(headers?["User-Agent"] == "RainmakerTests")
         #expect(headers?["Authorization"] == expectedBasicAuthorization)
+        #expect(headers?["X-Requested-With"] == "XMLHttpRequest")
     }
 
     @Test("OCS Request When Unauthenticated")
@@ -123,6 +126,7 @@ import Testing
         // Credentials are optional for OCS: the request is still built, just without an `Authorization` header.
         #expect(request.allHTTPHeaderFields?["OCS-APIRequest"] == "true")
         #expect(request.allHTTPHeaderFields?["Authorization"] == nil)
+        #expect(request.allHTTPHeaderFields?["X-Requested-With"] == nil)
     }
 
     @Test("OCS Request With Query Items")
@@ -143,6 +147,7 @@ import Testing
         #expect(headers?["OCS-APIRequest"] == "true")
         #expect(headers?["Accept"] == "application/json")
         #expect(headers?["Authorization"] == expectedBasicAuthorization)
+        #expect(headers?["X-Requested-With"] == "XMLHttpRequest")
     }
 
     @Test("OCS Request Encodes Reserved Characters In Query Values")
@@ -183,6 +188,7 @@ import Testing
         #expect(headers?["Content-Type"] == "application/xml")
         #expect(headers?["User-Agent"] == "RainmakerTests")
         #expect(headers?["Authorization"] == expectedBasicAuthorization)
+        #expect(headers?["X-Requested-With"] == "XMLHttpRequest")
     }
 
     @Test("WebDAV Request Requires Credentials")
