@@ -8,9 +8,10 @@ import Foundation
 /// See ``Server`` for an implementation which is ready for use.
 ///
 /// The requirements carry one-line abstracts only.
-/// Their full documentation lives on the corresponding methods of ``Server``, because this protocol is internal and therefore absent from the published reference, which is generated from public symbols alone.
+/// Their full documentation lives on the corresponding methods of ``Server``.
+/// The protocol is public so that a downstream project can fake a server in its own tests.
 ///
-protocol Serving: Sendable {
+public protocol Serving: Sendable {
     ///
     /// Download a file or a directory including its contents from the server to the local file system.
     ///
@@ -397,6 +398,11 @@ protocol Serving: Sendable {
     func events(_ options: ServerEventOptions) -> AsyncThrowingStream<ServerEvent, Error>
 
     ///
+    /// Fetch the status of the server, including whether it is installed and in maintenance, without credentials.
+    ///
+    func status() async throws -> ServerStatus
+
+    ///
     /// Begin a login flow, which yields an app password once the user granted access in a browser.
     ///
     func login() async throws -> LoginFlow
@@ -407,9 +413,19 @@ protocol Serving: Sendable {
     func poll(_ flow: LoginFlow) async throws -> LoginResult?
 
     ///
+    /// Poll a login flow until the user grants it or the deadline elapses, returning the granted credentials.
+    ///
+    func awaitGrant(of flow: LoginFlow, interval: TimeInterval, deadline: TimeInterval) async throws -> LoginResult
+
+    ///
     /// Poll the status of a login flow, throwing while it is pending, which is deprecated on ``Server`` in favour of ``poll(_:)`` and kept here undeprecated so that the tests of its unchanged behaviour compile without warnings.
     ///
     func poll(_ endpoint: URL, token: String) async throws -> LoginResult
+
+    ///
+    /// Exchange the one-time token this ``Server`` authenticates with for a permanent app password.
+    ///
+    func exchangeOneTimeToken() async throws -> String
 
     ///
     /// Delete the app password this ``Server`` is currently authenticating with, ending the account's session on the server side.

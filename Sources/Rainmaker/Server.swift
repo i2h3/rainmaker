@@ -7,7 +7,7 @@ import os
 ///
 /// Main type to interact with an account on a Nextcloud server.
 ///
-public final class Server {
+public final class Server: Serving {
     static let resourceURL = Bundle.module.resourceURL!
 
     ///
@@ -953,7 +953,7 @@ public final class Server {
 
 // MARK: - Serving
 
-extension Server: Serving {
+extension Server {
     ///
     /// Download a file or a directory including its contents from the server to the local file system.
     ///
@@ -1460,6 +1460,46 @@ extension Server: Serving {
         }
 
         return LoginFlow(endpoint: dataTransferObject.poll.endpoint, entry: dataTransferObject.login, token: dataTransferObject.poll.token)
+    }
+
+    ///
+    /// Fetch the status of the server from `status.php`, including whether it is installed and in maintenance.
+    ///
+    /// This needs no credentials and is therefore available on a ``Server`` created without ``user`` and ``password``, like ``login()``.
+    /// A client can use it to check whether an address points to a Nextcloud server at all before it begins a login flow, and to tell a maintenance window from a credential problem: a server in maintenance answers requests with a maintenance page, so a failure during maintenance says nothing about the credentials of an account.
+    ///
+    /// This is a single request which runs within the calling task, so cancelling that task cancels it.
+    ///
+    /// - Returns: The status of the server as a ``ServerStatus``.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any status other than `200`.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the server answers with something other than a status, for example the HTML page of a web server which is not Nextcloud.
+    ///
+    public func status() async throws -> ServerStatus {
+        logger.debug("Fetching the server status...")
+
+        let url = address.appendingCompatibility(path: "status.php", directoryHint: .notDirectory)
+        let request = makeRequest(for: url, method: .get)
+        let (data, urlResponse) = try await session.data(for: request)
+
+        guard let response = urlResponse as? HTTPURLResponse else {
+            throw RainmakerError.responseDecodingFailed(reason: "Failed to cast URLResponse to HTTPURLResponse.")
+        }
+
+        guard response.status == .ok else {
+            throw RainmakerError.unexpectedStatus(code: response.statusCode)
+        }
+
+        let dataTransferObject: StatusResponse
+
+        do {
+            dataTransferObject = try jsonDecoder.decode(StatusResponse.self, from: data)
+        } catch {
+            throw RainmakerError.responseDecodingFailed(reason: "The server did not answer with a status, so it is probably not a Nextcloud server.")
+        }
+
+        return ServerStatus(isInstalled: dataTransferObject.installed, isInMaintenance: dataTransferObject.maintenance, needsDatabaseUpgrade: dataTransferObject.needsDbUpgrade, version: dataTransferObject.version, productName: dataTransferObject.productname)
     }
 
     ///
@@ -2513,6 +2553,99 @@ extension Server: Serving {
         request.httpBody = Data((form.percentEncodedQuery ?? "").utf8)
 
         return try await session.data(for: request)
+    }
+
+    ///
+    /// Poll a login flow until the user grants it or the deadline elapses, and return the granted credentials.
+    ///
+    /// This is the shared polling loop every client needs for [login flow v2](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/LoginFlow/index.html), so that no client keeps its own copy of it: ``login()`` begins a flow, the client presents ``LoginFlow/entry`` to the user, and this method polls ``poll(_:)`` until the user grants access.
+    /// The server answers a pending flow with `404` and an empty JSON array, which ``poll(_:)`` returns `nil` for, so the loop polls again after `interval`.
+    /// The server forgets a flow 20 minutes after ``login()`` began it, so the default `deadline` matches that lifetime; a client which wants to give up earlier passes a shorter one.
+    ///
+    /// The loop keeps no state on the ``Server``: everything lives in the local scope of this one async call, so the ``Server`` stays stateless.
+    /// Cancelling the calling task cancels the loop, whether it is waiting for a request or sleeping between two polls.
+    /// An error from ``poll(_:)`` ends the loop and is thrown to the caller rather than being mistaken for a pending flow.
+    ///
+    /// - Parameters:
+    ///     - flow: The login flow as returned by ``login()``.
+    ///     - interval: The time in seconds to wait between two polls. Defaults to one second.
+    ///     - deadline: The time in seconds after which the loop gives up and throws ``RainmakerError/loginFlowTimedOut``. Defaults to 20 minutes, the lifetime of a flow on the server.
+    ///
+    /// - Returns: The credentials the user granted.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/loginFlowTimedOut`` when the deadline elapses before the user grants the flow.
+    ///     - Any error ``poll(_:)`` throws, which ends the loop.
+    ///     - `CancellationError` when the calling task is cancelled while sleeping between two polls.
+    ///
+    public func awaitGrant(of flow: LoginFlow, interval: TimeInterval = 1, deadline: TimeInterval = 1200) async throws -> LoginResult {
+        // The system uptime is monotonic, so a clock change on the device can neither stretch nor shrink the polling window.
+        let end = ProcessInfo.processInfo.systemUptime + deadline
+
+        while ProcessInfo.processInfo.systemUptime < end {
+            if let result = try await poll(flow) {
+                return result
+            }
+
+            try await Task.sleep(nanoseconds: UInt64(max(interval, 0) * 1_000_000_000))
+        }
+
+        throw RainmakerError.loginFlowTimedOut
+    }
+
+    ///
+    /// Exchange the one-time token this ``Server`` authenticates with for a permanent app password.
+    ///
+    /// This is the second step of a login through a QR code of the server web UI, which hands a client a one-time token instead of an app password: the client creates a ``Server`` whose ``user`` is the login name and whose ``password`` is the one-time token from the scanned payload, and calls this method once to mint the permanent app password.
+    /// The token is single-use and lives at least 120 seconds, so the exchange must happen exactly once and soon after the code was scanned; the one-time token is discarded afterwards and never stored.
+    ///
+    /// This is a single request which runs within the calling task, so cancelling that task cancels it.
+    ///
+    /// - Returns: The permanent app password, which a ``Server`` authenticating as the account is created with together with the login name.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
+    ///     - ``RainmakerError/oneTimeTokenRejected`` when the server answers `403`, which it does for a token which expired, was already exchanged or is invalid.
+    ///     - ``RainmakerError/notFound`` when the server answers `404`, which means the endpoint does not exist, for example because the server is too old or the address does not point to a Nextcloud server.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other status than `200`, `403` and `404`.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the server answers with something other than an app password.
+    ///
+    public func exchangeOneTimeToken() async throws -> String {
+        try requireCredentials()
+        logger.debug("Exchanging a one-time token for an app password...")
+
+        let request = try makeOCSRequest(for: "core/getapppassword-onetime", method: .get)
+        let (data, urlResponse) = try await session.data(for: request)
+
+        guard let response = urlResponse as? HTTPURLResponse else {
+            throw RainmakerError.responseDecodingFailed(reason: "Failed to cast URLResponse to HTTPURLResponse.")
+        }
+
+        if response.status == .forbidden {
+            throw RainmakerError.oneTimeTokenRejected
+        }
+
+        if response.status == .notFound {
+            throw RainmakerError.notFound
+        }
+
+        guard response.status == .ok else {
+            throw RainmakerError.unexpectedStatus(code: response.statusCode)
+        }
+
+        let envelope: OneTimeAppPasswordResponse
+
+        do {
+            envelope = try jsonDecoder.decode(OneTimeAppPasswordResponse.self, from: data)
+        } catch {
+            throw RainmakerError.responseDecodingFailed(reason: "The server did not answer with an app password.")
+        }
+
+        guard envelope.ocs.meta.status == "ok" else {
+            throw RainmakerError.responseDecodingFailed(reason: "OCS request failed (\(envelope.ocs.meta.statuscode)): \(envelope.ocs.meta.message ?? "No message.")")
+        }
+
+        return envelope.ocs.data.apppassword
     }
 
     ///

@@ -50,6 +50,14 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
     case insufficientStorage
 
     ///
+    /// A login flow was not completed before the polling deadline elapsed.
+    ///
+    /// ``Server/awaitGrant(of:interval:deadline:)`` reports this when the user did not grant the flow in time.
+    /// The server forgets a flow 20 minutes after it began, so the default deadline matches that lifetime; a client which polls with its own deadline can pass a shorter one.
+    ///
+    case loginFlowTimedOut
+
+    ///
     /// The server could not perform the intended action because the file it concerns is locked, for example while another client is writing it.
     ///
     /// The notes features report this when the notes app answers with the status `423` itself, which it only does after it has already retried for several seconds, so a client should back off rather than retry right away.
@@ -79,6 +87,13 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
     /// The Talk features ``Server/createConversation(with:)``, ``Server/sendMessage(_:toConversation:)`` and ``Server/sendFile(_:toConversation:caption:)`` report this for every `404`, which the server answers alike for a user or conversation which does not exist and for an absent Talk app.
     ///
     case notFound
+
+    ///
+    /// The one-time token of a web-UI QR login was rejected.
+    ///
+    /// ``Server/exchangeOneTimeToken()`` reports this when the server answers `403`, which it does for a token which expired (one-time tokens live at least 120 seconds), was already exchanged (they are single-use) or is invalid.
+    ///
+    case oneTimeTokenRejected
 
     ///
     /// The intended change was refused because the subject is read-only for the authenticated user.
@@ -134,6 +149,8 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
                 "A file already exists at: \(url.compatibilityPath())"
             case .insufficientStorage:
                 "There is not enough storage left on the server."
+            case .loginFlowTimedOut:
+                "The login flow was not completed before the polling deadline elapsed."
             case .locked:
                 "The subject is locked on the server."
             case .methodNotAllowed:
@@ -142,6 +159,8 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
                 "The note \(note.id) changed on the server in the meantime."
             case .notFound:
                 "Not found."
+            case .oneTimeTokenRejected:
+                "The one-time token was rejected; it expired, was already used, or is invalid."
             case .readOnly:
                 "The subject is read-only."
             case let .responseDecodingFailed(reason: reason):
