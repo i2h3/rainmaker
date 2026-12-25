@@ -431,4 +431,14 @@ protocol Serving: Sendable {
     /// Delete the app password this ``Server`` is currently authenticating with, ending the account's session on the server side.
     ///
     func deleteAppPassword() async throws
+
+    ///
+    /// Ask whether the client has to delete everything it stored for the account.
+    ///
+    func isWipeRequested() async throws -> Bool
+
+    ///
+    /// Tell the server that the client deleted everything it stored for the account.
+    ///
+    func confirmWipe() async throws -> Bool
 }

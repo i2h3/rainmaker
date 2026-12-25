@@ -2484,14 +2484,14 @@ extension Server: Serving {
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the server answers with the status `200` but without the credentials.
     ///
     public func poll(_ flow: LoginFlow) async throws -> LoginResult? {
-        let (data, urlResponse) = try await sendLoginPoll(to: flow.endpoint, token: flow.token)
+        let (data, urlResponse) = try await send(token: flow.token, to: flow.endpoint)
 
         guard let response = urlResponse as? HTTPURLResponse else {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to cast URLResponse to HTTPURLResponse.")
         }
 
         if response.status == .notFound {
-            guard let pending = try? jsonDecoder.decode([String].self, from: data), pending.isEmpty else {
+            guard isEmptyArray(data) else {
                 throw RainmakerError.notFound
             }
 
@@ -2525,7 +2525,7 @@ extension Server: Serving {
     ///
     @available(*, deprecated, renamed: "poll(_:)", message: "Use poll(_:) with the LoginFlow, which returns nil while the flow is pending instead of throwing.")
     public func poll(_ endpoint: URL, token: String) async throws -> LoginResult {
-        let (data, _) = try await sendLoginPoll(to: endpoint, token: token)
+        let (data, _) = try await send(token: token, to: endpoint)
         let stringRepresentation = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard stringRepresentation != "[]" else {
@@ -2537,13 +2537,13 @@ extension Server: Serving {
     }
 
     ///
-    /// Send the request which polls a login flow, shared by ``poll(_:)`` and its deprecated predecessor ``poll(_:token:)``.
+    /// Send a request whose body carries only a token, shared by ``poll(_:)``, its deprecated predecessor ``poll(_:token:)``, ``isWipeRequested()`` and ``confirmWipe()``.
     ///
     /// The token is sent as a form field, percent-encoded like a query item through `URLComponents.setEncodedQueryItems(_:)`, because the server reads the body as `application/x-www-form-urlencoded`.
     /// The tokens the server hands out consist of letters and digits only, so the body is the same as before the encoding was added.
     ///
-    private func sendLoginPoll(to endpoint: URL, token: String) async throws -> (Data, URLResponse) {
-        logger.debug("Polling \(endpoint.absoluteString)")
+    private func send(token: String, to endpoint: URL) async throws -> (Data, URLResponse) {
+        logger.debug("Sending a token to \(endpoint.absoluteString)")
 
         var form = URLComponents()
         form.setEncodedQueryItems([URLQueryItem(name: "token", value: token)])
@@ -2673,7 +2673,7 @@ extension Server: Serving {
     /// This targets the self-service `DELETE /ocs/v2.php/core/apppassword` endpoint: the server resolves which app password to revoke from the authenticated request itself, so no identifier is passed or needed.
     /// Because ``Server/user`` and ``Server/password`` are immutable, calling this does not by itself make this ``Server`` instance unusable; it is the caller's responsibility to discard the ``Server`` (and any persisted copy of ``Server/password``) once this call returns.
     ///
-    /// A `401 Unauthorized` response means the app password was already invalid (e.g. revoked elsewhere) before this request could even reach the server; a `403 Forbidden` response means the session was not authenticated with an app password at all. Both, like any other non-success response, are surfaced as ``RainmakerError/unexpectedStatus(code:)`` rather than tolerated here: whether such failures should still be treated as an effective local sign-out is a decision left to the caller.
+    /// A `401 Unauthorized` response means the app password was already invalid (e.g. revoked elsewhere, or marked for ``confirmWipe()``) before this request could even reach the server; a `403 Forbidden` response means the session was not authenticated with an app password at all. Both, like any other non-success response, are surfaced as ``RainmakerError/unexpectedStatus(code:)`` rather than tolerated here: whether such failures should still be treated as an effective local sign-out is a decision left to the caller.
     ///
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
@@ -2693,5 +2693,97 @@ extension Server: Serving {
         guard response.status == .ok else {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
+    }
+
+    ///
+    /// Ask whether the client has to delete everything it stored for the account, because the user or an administrator chose "Wipe device" for it on the server.
+    ///
+    /// Since that choice, the server refuses the app password with `401` like a revoked one, and only this request tells the two apart.
+    /// A client therefore asks whenever its app password was refused, and only then, because the server allows 10 of these requests in 5 minutes.
+    /// When this returns `true`, the server tells the user that the deletion has begun, so the client deletes everything right away and calls ``confirmWipe()`` afterwards.
+    ///
+    /// This sends ``password`` in the body rather than as credentials, which the server would refuse.
+    ///
+    /// - Returns: `true` only when the server demands the deletion, and `false` when it accepts the app password or does not know it any more.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/credentialsRequired`` when no app password is set.
+    ///     - ``RainmakerError/notFound`` when something other than Nextcloud answered with `404`.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other status than `200` and `404`.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not the one of Nextcloud, such as the login page of a public network, which must never cause a deletion.
+    ///
+    public func isWipeRequested() async throws -> Bool {
+        guard let data = try await sendWipeRequest("check") else {
+            return false
+        }
+
+        guard let isRequested = try? jsonDecoder.decode([String: Bool].self, from: data)["wipe"] else {
+            throw RainmakerError.responseDecodingFailed(reason: "The server did not answer whether everything has to be deleted.")
+        }
+
+        return isRequested
+    }
+
+    ///
+    /// Tell the server that the client deleted everything it stored for the account, which ``isWipeRequested()`` asked for.
+    ///
+    /// The server then deletes the app password and tells the user that the deletion is complete.
+    /// Call this only after the deletion, because the server cannot be asked again.
+    ///
+    /// - Returns: `true` when the server was waiting for this, and `false` when it accepts the app password or does not know it any more.
+    ///
+    /// - Throws:
+    ///     - ``RainmakerError/credentialsRequired`` when no app password is set.
+    ///     - ``RainmakerError/notFound`` when something other than Nextcloud answered with `404`.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other status than `200` and `404`.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not the one of Nextcloud, such as the login page of a public network.
+    ///
+    @discardableResult
+    public func confirmWipe() async throws -> Bool {
+        guard let data = try await sendWipeRequest("success") else {
+            return false
+        }
+
+        guard isEmptyArray(data) else {
+            throw RainmakerError.responseDecodingFailed(reason: "The server did not confirm that everything was deleted.")
+        }
+
+        return true
+    }
+
+    ///
+    /// Send ``password`` to one of the two endpoints behind ``isWipeRequested()`` and ``confirmWipe()``, and return the body, or `nil` when the server does not demand the deletion.
+    ///
+    private func sendWipeRequest(_ endpoint: String) async throws -> Data? {
+        guard let password else {
+            throw RainmakerError.credentialsRequired
+        }
+
+        let (data, urlResponse) = try await send(token: password, to: address.appendingCompatibility(path: "index.php/core/wipe/\(endpoint)", directoryHint: .notDirectory))
+
+        guard let response = urlResponse as? HTTPURLResponse else {
+            throw RainmakerError.responseDecodingFailed(reason: "Failed to cast URLResponse to HTTPURLResponse.")
+        }
+
+        if response.status == .notFound {
+            guard isEmptyArray(data) else {
+                throw RainmakerError.notFound
+            }
+
+            return nil
+        }
+
+        guard response.status == .ok else {
+            throw RainmakerError.unexpectedStatus(code: response.statusCode)
+        }
+
+        return data
+    }
+
+    ///
+    /// Whether `data` is the empty JSON array which Nextcloud answers with when there is nothing to say, as opposed to the page of something else.
+    ///
+    private func isEmptyArray(_ data: Data) -> Bool {
+        (try? jsonDecoder.decode([String].self, from: data)) == []
     }
 }
