@@ -9,9 +9,9 @@ import Foundation
 ///
 /// The requirements carry one-line abstracts only.
 /// Their full documentation lives on the corresponding methods of ``Server``.
-/// The protocol is public so that a downstream project can fake a server in its own tests.
+/// The protocol is internal: a downstream project fakes ``Requesting`` instead and tests against the real ``Server``.
 ///
-public protocol Serving: Sendable {
+protocol Serving: Sendable {
     ///
     /// Download a file or a directory including its contents from the server to the local file system.
     ///

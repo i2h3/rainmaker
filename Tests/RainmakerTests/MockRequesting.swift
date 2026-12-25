@@ -13,9 +13,9 @@ import Foundation
 ///
 final class MockRequesting: Requesting, @unchecked Sendable {
     ///
-    /// Builds the response to a request, for mocks whose answer depends on the request.
+    /// Builds the response to a request, for mocks whose answer depends on the request, or throws like a session which lost its connection.
     ///
-    typealias Responder = @Sendable (URLRequest) -> (body: Data, statusCode: Int, headerFields: [String: String]?)
+    typealias Responder = @Sendable (URLRequest) throws -> (body: Data, statusCode: Int, headerFields: [String: String]?)
 
     ///
     /// Produces the body, status and header fields returned for a request.
@@ -143,22 +143,22 @@ final class MockRequesting: Requesting, @unchecked Sendable {
     ///
     /// Build the canned response to a request from what the responder says about it.
     ///
-    private func answer(_ request: URLRequest) -> (Data, URLResponse) {
-        let answer = responder(request)
+    private func answer(_ request: URLRequest) throws -> (Data, URLResponse) {
+        let answer = try responder(request)
         let response = HTTPURLResponse(url: request.url!, statusCode: answer.statusCode, httpVersion: nil, headerFields: answer.headerFields)!
         return (answer.body, response)
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         capture(request)
-        return answer(request)
+        return try answer(request)
     }
 
     func download(for request: URLRequest, delegate _: (any URLSessionTaskDelegate)?) async throws -> (URL, URLResponse) {
         // Like a download task, the body is handed over in a temporary file of its own, which the caller is expected to move or remove.
         let location = FileManager.default.temporaryDirectory.appendingPathComponent("MockRequesting-\(UUID().uuidString).download")
         capture(request, downloadingTo: location)
-        let (body, response) = answer(request)
+        let (body, response) = try answer(request)
         try body.write(to: location)
 
         return (location, response)
@@ -169,6 +169,6 @@ final class MockRequesting: Requesting, @unchecked Sendable {
         var captured = request
         captured.httpBody = try Data(contentsOf: fileURL)
         capture(captured, uploadingFrom: fileURL)
-        return answer(request)
+        return try answer(request)
     }
 }

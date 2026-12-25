@@ -42,9 +42,9 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Basic \(Data("admin:oneTimeToken".utf8).base64EncodedString())")
     }
 
-    @Test("Exchange With A Rejected Token Reports The Rejection")
-    func exchangeWithRejectedToken() async {
-        let session = MockRequesting(string: "", statusCode: 403)
+    @Test("Exchange With A Used Token Or An App Password Reports The Rejection", arguments: [401, 403])
+    func exchangeWithRejectedToken(statusCode: Int) async {
+        let session = MockRequesting(string: "", statusCode: statusCode)
 
         await #expect(throws: RainmakerError.oneTimeTokenRejected) {
             _ = try await makeServer(session: session).exchangeOneTimeToken()
