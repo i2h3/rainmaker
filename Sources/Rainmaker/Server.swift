@@ -7,7 +7,7 @@ import os
 ///
 /// Main type to interact with an account on a Nextcloud server.
 ///
-public final class Server: Serving {
+public final class Server: Sendable {
     static let resourceURL = Bundle.module.resourceURL!
 
     ///
@@ -953,7 +953,7 @@ public final class Server: Serving {
 
 // MARK: - Serving
 
-extension Server {
+extension Server: Serving {
     ///
     /// Download a file or a directory including its contents from the server to the local file system.
     ///
@@ -1499,7 +1499,7 @@ extension Server {
             throw RainmakerError.responseDecodingFailed(reason: "The server did not answer with a status, so it is probably not a Nextcloud server.")
         }
 
-        return ServerStatus(isInstalled: dataTransferObject.installed, isInMaintenance: dataTransferObject.maintenance, needsDatabaseUpgrade: dataTransferObject.needsDbUpgrade, version: dataTransferObject.version, productName: dataTransferObject.productname)
+        return ServerStatus(isInstalled: dataTransferObject.installed, isInMaintenance: dataTransferObject.maintenance, needsDatabaseUpgrade: dataTransferObject.needsDbUpgrade, version: dataTransferObject.versionstring, productName: dataTransferObject.productname)
     }
 
     ///
@@ -2562,35 +2562,53 @@ extension Server {
     /// The server answers a pending flow with `404` and an empty JSON array, which ``poll(_:)`` returns `nil` for, so the loop polls again after `interval`.
     /// The server forgets a flow 20 minutes after ``login()`` began it, so the default `deadline` matches that lifetime; a client which wants to give up earlier passes a shorter one.
     ///
+    /// The user can take minutes, during which the device sleeps or changes its network, the system suspends the app, or the server restarts.
+    /// Once the server answered a poll, an error from ``poll(_:)`` is therefore treated like a pending flow, while an error of the first poll is thrown at once, because then the server cannot be reached at all.
+    /// The loop cannot notice that the flow expired early, was declined or lost its result with a connection, because the server answers all of that like a pending flow, so a client should let the user cancel and begin again at any time.
+    ///
     /// The loop keeps no state on the ``Server``: everything lives in the local scope of this one async call, so the ``Server`` stays stateless.
     /// Cancelling the calling task cancels the loop, whether it is waiting for a request or sleeping between two polls.
-    /// An error from ``poll(_:)`` ends the loop and is thrown to the caller rather than being mistaken for a pending flow.
     ///
     /// - Parameters:
     ///     - flow: The login flow as returned by ``login()``.
     ///     - interval: The time in seconds to wait between two polls. Defaults to one second.
-    ///     - deadline: The time in seconds after which the loop gives up and throws ``RainmakerError/loginFlowTimedOut``. Defaults to 20 minutes, the lifetime of a flow on the server.
+    ///     - deadline: The time in seconds after which the loop gives up and throws ``RainmakerError/loginFlowTimedOut``, which includes the time the device sleeps. The flow is always polled once more after it elapsed. Defaults to 20 minutes, the lifetime of a flow on the server.
     ///
     /// - Returns: The credentials the user granted.
     ///
     /// - Throws:
     ///     - ``RainmakerError/loginFlowTimedOut`` when the deadline elapses before the user grants the flow.
-    ///     - Any error ``poll(_:)`` throws, which ends the loop.
+    ///     - Any error ``poll(_:)`` throws before the server answered a poll for the first time.
     ///     - `CancellationError` when the calling task is cancelled while sleeping between two polls.
     ///
     public func awaitGrant(of flow: LoginFlow, interval: TimeInterval = 1, deadline: TimeInterval = 1200) async throws -> LoginResult {
-        // The system uptime is monotonic, so a clock change on the device can neither stretch nor shrink the polling window.
-        let end = ProcessInfo.processInfo.systemUptime + deadline
+        /// The seconds of a clock which a change of the time on the device does not affect and which, unlike the system uptime, runs on while the device sleeps, as the lifetime of the flow does.
+        func now() -> TimeInterval {
+            TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000
+        }
 
-        while ProcessInfo.processInfo.systemUptime < end {
-            if let result = try await poll(flow) {
-                return result
+        let end = now() + deadline
+        var hasAnswered = false
+
+        while true {
+            let isLastPoll = now() >= end
+
+            do {
+                if let result = try await poll(flow) {
+                    return result
+                }
+
+                hasAnswered = true
+            } catch where hasAnswered && Task.isCancelled == false {
+                logger.debug("Polling the login flow failed and is repeated: \(error)")
+            }
+
+            guard isLastPoll == false else {
+                throw RainmakerError.loginFlowTimedOut
             }
 
             try await Task.sleep(nanoseconds: UInt64(max(interval, 0) * 1_000_000_000))
         }
-
-        throw RainmakerError.loginFlowTimedOut
     }
 
     ///
@@ -2598,6 +2616,7 @@ extension Server {
     ///
     /// This is the second step of a login through a QR code of the server web UI, which hands a client a one-time token instead of an app password: the client creates a ``Server`` whose ``user`` is the login name and whose ``password`` is the one-time token from the scanned payload, and calls this method once to mint the permanent app password.
     /// The token is single-use and lives at least 120 seconds, so the exchange must happen exactly once and soon after the code was scanned; the one-time token is discarded afterwards and never stored.
+    /// Any other request with the token uses it up as well, so a client calls ``capabilities()`` on a ``Server`` without credentials before the exchange, never on this one.
     ///
     /// This is a single request which runs within the calling task, so cancelling that task cancels it.
     ///
@@ -2605,9 +2624,9 @@ extension Server {
     ///
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
-    ///     - ``RainmakerError/oneTimeTokenRejected`` when the server answers `403`, which it does for a token which expired, was already exchanged or is invalid.
-    ///     - ``RainmakerError/notFound`` when the server answers `404`, which means the endpoint does not exist, for example because the server is too old or the address does not point to a Nextcloud server.
-    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other status than `200`, `403` and `404`.
+    ///     - ``RainmakerError/oneTimeTokenRejected`` when the server answers `401`, which it does for a token which expired, was already exchanged, is invalid or belongs to another login name, or `403`, which it does for an app password or the password of the account.
+    ///     - ``RainmakerError/notFound`` when the server answers `404`, which means the endpoint does not exist, because the server is older than Nextcloud 33 or the address does not point to a Nextcloud server.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other status than `200`, `401`, `403` and `404`.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the server answers with something other than an app password.
     ///
     public func exchangeOneTimeToken() async throws -> String {
@@ -2621,7 +2640,7 @@ extension Server {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to cast URLResponse to HTTPURLResponse.")
         }
 
-        if response.status == .forbidden {
+        if response.status == .unauthorized || response.status == .forbidden {
             throw RainmakerError.oneTimeTokenRejected
         }
 

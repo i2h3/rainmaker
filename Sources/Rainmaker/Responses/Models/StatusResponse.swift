@@ -7,7 +7,7 @@ import Foundation
 /// This is the JSON response as returned by the server for `GET /status.php`.
 ///
 /// This is a data transfer object covering the fields ``Server/status()`` maps onto the public ``ServerStatus``.
-/// The server sends more fields, such as `versionstring`, `edition` and `extendedSupport`, which are deliberately not decoded, so that a change to any of them cannot break the lookup.
+/// The server sends more fields, such as `version`, which has a fourth number, `edition` and `extendedSupport`, which are deliberately not decoded, so that a change to any of them cannot break the lookup.
 ///
 struct StatusResponse: Decodable {
     ///
@@ -28,7 +28,7 @@ struct StatusResponse: Decodable {
     ///
     /// The version of the server, which becomes ``ServerStatus/version``.
     ///
-    let version: String
+    let versionstring: String
 
     ///
     /// The product name of the server, which becomes ``ServerStatus/productName``.

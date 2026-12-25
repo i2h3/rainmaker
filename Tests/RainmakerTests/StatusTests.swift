@@ -19,7 +19,7 @@ import Testing
     ///
     /// A response body with the status as a Nextcloud server sends it from `status.php`.
     ///
-    let statusPayload = #"{"installed":true,"maintenance":false,"needsDbUpgrade":false,"version":"33.0.3","versionstring":"33.0.3","edition":"","productname":"Nextcloud","extendedSupport":false}"#
+    let statusPayload = #"{"installed":true,"maintenance":false,"needsDbUpgrade":false,"version":"33.0.3.2","versionstring":"33.0.3","edition":"","productname":"Nextcloud","extendedSupport":false}"#
 
     ///
     /// A response body as a web server which is not Nextcloud answers with.
@@ -48,7 +48,7 @@ import Testing
 
     @Test("Status Reports Maintenance And An Upgrade Need")
     func statusReportsMaintenance() async throws {
-        let payload = #"{"installed":true,"maintenance":true,"needsDbUpgrade":true,"version":"33.0.3","versionstring":"33.0.3","edition":"","productname":"Nextcloud","extendedSupport":false}"#
+        let payload = #"{"installed":true,"maintenance":true,"needsDbUpgrade":true,"version":"33.0.3.2","versionstring":"33.0.3","edition":"","productname":"Nextcloud","extendedSupport":false}"#
         let session = MockRequesting(string: payload)
         let status = try await makeServer(session: session).status()
 

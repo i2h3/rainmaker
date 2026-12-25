@@ -91,7 +91,7 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
     ///
     /// The one-time token of a web-UI QR login was rejected.
     ///
-    /// ``Server/exchangeOneTimeToken()`` reports this when the server answers `403`, which it does for a token which expired (one-time tokens live at least 120 seconds), was already exchanged (they are single-use) or is invalid.
+    /// ``Server/exchangeOneTimeToken()`` reports this when the server answers `401`, which it does for a token which expired (one-time tokens live at least 120 seconds), was already exchanged (they are single-use), is invalid or belongs to another login name, or `403`, which it does for an app password or the password of the account.
     ///
     case oneTimeTokenRejected
 

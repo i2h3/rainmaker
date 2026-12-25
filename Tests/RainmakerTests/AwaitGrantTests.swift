@@ -6,7 +6,7 @@ import Foundation
 import Testing
 
 ///
-/// About the shared polling loop ``Server/awaitGrant(of:interval:deadline:)``: that it polls until the user grants the flow, that it gives up at the deadline, that a polling error ends it, and that cancelling the calling task cancels it.
+/// About the shared polling loop ``Server/awaitGrant(of:interval:deadline:)``: that it polls until the user grants the flow, that it gives up at the deadline, that an error ends it only when it is the answer to the first poll, and that cancelling the calling task cancels it.
 ///
 /// These tests deliberately do not use the fixture tree: a capturing ``MockRequesting`` answers the polls with canned pending and granted responses, and a ``SuspendingRequesting`` proves the cancellation, the way ``LoginRequestTests`` does for a single poll.
 ///
@@ -33,22 +33,32 @@ import Testing
         Server(address: serverAddress, session: session, userAgent: "RainmakerTests")
     }
 
-    @Test("Awaiting Returns The Grant After Pending Answers")
-    func awaitReturnsGrantAfterPending() async throws {
+    ///
+    /// Build a session which answers `pendingCount` polls as pending and the next one with the grant, unless `disturb` throws for the number of a poll.
+    ///
+    private func makeSession(pendingCount: Int = 2, disturb: @escaping @Sendable (Int) throws -> Void = { _ in }) -> MockRequesting {
         let answerCount = LockedValue(0)
         let resultPayload = resultPayload
-        let session = MockRequesting { _ in
+
+        return MockRequesting { _ in
             let count = answerCount.withValue { count in
                 count += 1
                 return count
             }
 
-            if count < 3 {
+            try disturb(count)
+
+            if count <= pendingCount {
                 return (Data("[]".utf8), 404, nil)
             }
 
             return (Data(resultPayload.utf8), 200, nil)
         }
+    }
+
+    @Test("Awaiting Returns The Grant After Pending Answers")
+    func awaitReturnsGrantAfterPending() async throws {
+        let session = makeSession()
         let result = try await makeServer(session: session).awaitGrant(of: flow, interval: 0.001, deadline: 30)
 
         #expect(result.name == "admin")
@@ -74,8 +84,8 @@ import Testing
         }
     }
 
-    @Test("Awaiting Ends On A Polling Error")
-    func awaitEndsOnPollingError() async {
+    @Test("Awaiting Ends On An Error Of The First Poll")
+    func awaitEndsOnFirstError() async {
         let session = MockRequesting(string: "", statusCode: 503)
 
         await #expect(throws: RainmakerError.unexpectedStatus(code: 503)) {
@@ -84,6 +94,46 @@ import Testing
 
         // The error ends the loop instead of being mistaken for a pending flow, so exactly one request was sent.
         #expect(session.requests.count == 1)
+    }
+
+    @Test("Awaiting Outlives Errors After The First Answer", arguments: [URLError(.networkConnectionLost), URLError(.notConnectedToInternet), RainmakerError.unexpectedStatus(code: 503)] as [any Error])
+    func awaitOutlivesLaterErrors(error: any Error) async throws {
+        let session = makeSession { if $0 == 2 { throw error } }
+        let result = try await makeServer(session: session).awaitGrant(of: flow, interval: 0.001, deadline: 30)
+
+        #expect(result.password == "secret")
+        #expect(session.requests.count == 3)
+    }
+
+    @Test("Awaiting Polls Once More After The Deadline")
+    func awaitPollsAfterDeadline() async throws {
+        // The deadline elapses while the loop waits for the second poll, which brings the grant.
+        let result = try await makeServer(session: makeSession(pendingCount: 1)).awaitGrant(of: flow, interval: 0.2, deadline: 0.1)
+
+        #expect(result.password == "secret")
+    }
+
+    @Test("Cancelling Awaiting Ends A Later Poll As Well")
+    func cancelLaterPoll() async throws {
+        let session = SuspendingRequesting(answering: 2, through: MockRequesting(string: "[]", statusCode: 404))
+        let server = makeServer(session: session)
+
+        let granting = Task {
+            try await server.awaitGrant(of: flow, interval: 0.001, deadline: 3600)
+        }
+
+        #expect(try await eventually { session.suspendedCount == 1 })
+
+        granting.cancel()
+
+        let result = await granting.result
+
+        #expect(throws: (any Error).self) {
+            try result.get()
+        }
+
+        // The error which only says that the caller cancelled was not mistaken for a lost connection.
+        #expect(session.receivedCount == 3)
     }
 
     @Test("Cancelling Awaiting Cancels The Loop")
