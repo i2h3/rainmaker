@@ -14,17 +14,17 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
         ///
         /// The relative path on the server.
         ///
-        let path: String?
+        public let path: String?
 
         ///
         /// The number of comments in total.
         ///
-        let count: UInt
+        public let count: UInt
 
         ///
         /// The number of unread comments.
         ///
-        let unread: UInt
+        public let unread: UInt
     }
 
     ///
@@ -101,7 +101,7 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
     public let lock: Lock?
 
     ///
-    /// Latest modification date.
+    /// Latest modification date, which is the start of 1970 when the server does not know it, such as for external storage nobody opened before.
     ///
     public let modification: Date
 

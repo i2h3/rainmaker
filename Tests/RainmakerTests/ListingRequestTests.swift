@@ -2,40 +2,36 @@
 // SPDX-License-Identifier: MIT
 
 import Foundation
-@testable import Rainmaker
+import Rainmaker
 import Testing
 
 ///
-/// About how the listing of a folder reads what a recorded fixture does not contain: locked items and a folder whose size the server does not know.
+/// About how the listing of a folder reads what a recorded fixture does not contain: locked and encrypted items, comments, unusual names and permissions, a folder whose size and date the server does not know, and a server or an account with another path than the recorded one.
 ///
 /// The properties of the locks are the ones the lock app of Nextcloud 31 to 35 sends for each kind of lock, with those it answers with `404` left out.
 ///
+/// The library is imported without `@testable`, so that everything an item tells has to be public.
+///
 @Suite("Listing Requests") struct ListingRequestTests {
+    ///
+    /// The paths a server is installed below, and the identifiers of accounts, which the server puts into the path of every item: a subfolder, and characters it percent-encodes.
+    ///
+    static let roots = [("/cloud", "admin"), ("", "Jane Doe"), ("/cloud", "o'brien")]
+
     ///
     /// The server the listings are requested from.
     ///
-    private func makeServer(session: any Requesting) -> Server {
-        Server(address: URL(string: "http://localhost/")!, password: "admin", user: "admin", session: session, userAgent: "RainmakerTests")
+    private func makeServer(session: any Requesting, subfolder: String = "", user: String = "admin") -> Server {
+        Server(address: URL(string: "http://localhost\(subfolder)/")!, password: "admin", user: user, session: session, userAgent: "RainmakerTests")
     }
 
     ///
-    /// The answer to a listing of the root folder, which holds an ordinary file and one more item with the given name, size and further properties.
+    /// The answer to a listing of the root folder, which holds an ordinary file and one more item with the given name and properties.
     ///
-    private func listing(name: String, size: String = "12", properties: String = "") -> MockRequesting {
-        func response(_ path: String, size: String, isDirectory: Bool, properties: String = "") -> String {
-            """
-            <d:response><d:href>/remote.php/dav/files/admin/\(path)</d:href><d:propstat><d:prop>
-            <d:getlastmodified>Tue, 14 Nov 2023 22:13:20 GMT</d:getlastmodified><d:getetag>&quot;\(path.hashValue)&quot;</d:getetag><d:displayname>\(path.isEmpty ? "admin" : path)</d:displayname>
-            <d:resourcetype>\(isDirectory ? "<d:collection/>" : "")</d:resourcetype>\(isDirectory ? "" : "<d:getcontenttype>text/markdown</d:getcontenttype>")
-            <nc:creation_time>0</nc:creation_time><nc:upload_time>1700000000</nc:upload_time><oc:size>\(size)</oc:size><oc:id>id-\(path)</oc:id><oc:fileid>1</oc:fileid>
-            <oc:permissions>RGDNVW</oc:permissions><oc:owner-id>admin</oc:owner-id><oc:owner-display-name>admin</oc:owner-display-name>\(properties)
-            </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
-            """
-        }
-
-        let items = response("", size: "24", isDirectory: true) + response("Readme.md", size: "12", isDirectory: false) + response(name, size: size, isDirectory: name.hasSuffix("/"), properties: properties)
-
-        return MockRequesting(string: #"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">"# + items + "</d:multistatus>", statusCode: 207)
+    private func listing(name: String, size: String = "12", modification: String? = "Tue, 14 Nov 2023 22:13:20 GMT", permissions: String = "RGDNVW", properties: String = "") -> MockRequesting {
+        let root = "/remote.php/dav/files/admin/"
+        let item = multistatusItem(root + name, size: size, modification: modification, permissions: permissions, properties: properties)
+        return MockRequesting(string: multistatus([multistatusItem(root, size: "24"), multistatusItem(root + "Readme.md"), item]), statusCode: 207)
     }
 
     ///
@@ -50,9 +46,51 @@ import Testing
         return try #require(items.last)
     }
 
-    @Test("A folder the server has not scanned yet has no size")
-    func unknownSize() async throws {
-        #expect(try await item(in: listing(name: "External/", size: "-1")).size == nil)
+    @Test("A folder the server has not scanned yet has no size and no known date")
+    func unscannedFolder() async throws {
+        let folder = try await item(in: listing(name: "External/", size: "-1", modification: nil))
+        #expect(folder.size == nil)
+        #expect(folder.modification == Date(timeIntervalSince1970: 0))
+    }
+
+    @Test("A name keeps its white space", arguments: [" Notes.md ", "\u{A0}"])
+    func whiteSpace(name: String) async throws {
+        #expect(try await item(in: listing(name: name)).name == name)
+    }
+
+    @Test("A permission this library does not know is left out")
+    func unknownPermission() async throws {
+        #expect(try await item(in: listing(name: "Notes.md", permissions: "RG?")).permissions == [.share, .read])
+    }
+
+    @Test("An encrypted folder is marked as such", arguments: [("1", true), ("0", false)])
+    func encryption(value: String, isEncrypted: Bool) async throws {
+        #expect(try await item(in: listing(name: "Secret/", properties: "<nc:is-encrypted>\(value)</nc:is-encrypted>")).isEncrypted == isEncrypted)
+    }
+
+    @Test("An item tells about its comments")
+    func comments() async throws {
+        let comments = try await item(in: listing(name: "Notes.md", properties: "<oc:comments-href>/remote.php/dav/comments/files/1</oc:comments-href><oc:comments-count>3</oc:comments-count><oc:comments-unread>2</oc:comments-unread>")).comments
+        #expect(comments.path == "/remote.php/dav/comments/files/1")
+        #expect(comments.count == 3)
+        #expect(comments.unread == 2)
+    }
+
+    @Test("The path of an item is relative to the files of the account", arguments: roots)
+    func itemPath(subfolder: String, user: String) async throws {
+        let root = "\(subfolder)/remote.php/dav/files/\(user)/"
+        let session = MockRequesting(string: multistatus([multistatusItem(root), multistatusItem(root + "Readme.md")]), statusCode: 207)
+        let items: [Item] = try await makeServer(session: session, subfolder: subfolder, user: user).enumerate(at: "/", recursively: false)
+        #expect(items.map(\.path) == ["/Readme.md"])
+    }
+
+    @Test("The path of a deleted item is relative to the trash bin of the account", arguments: roots)
+    func trashItemPath(subfolder: String, user: String) async throws {
+        let root = "\(subfolder)/remote.php/dav/trashbin/\(user)/trash/"
+        let properties = "<nc:trashbin-filename>Readme.md</nc:trashbin-filename><nc:trashbin-original-location>Readme.md</nc:trashbin-original-location><nc:trashbin-deletion-time>1700000000</nc:trashbin-deletion-time>"
+        let session = MockRequesting(string: multistatus([multistatusItem(root), multistatusItem(root + "Readme.md.d1700000000", properties: properties)]), statusCode: 207)
+        let items = try await makeServer(session: session, subfolder: subfolder, user: user).trash()
+        #expect(items.map(\.path) == ["/Readme.md.d1700000000"])
     }
 
     @Test("A lock of a user names the user and its end")

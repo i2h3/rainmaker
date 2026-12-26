@@ -13,7 +13,7 @@ public extension Server {
     ///
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
-    ///     - ``RainmakerError/appUnavailable(app:)`` when the Assistant app is not available on the server.
+    ///     - ``RainmakerError/appUnavailable(app:)`` when the Assistant app is not available on the server or when the account may not use it.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the server answers with something other than a list of sessions.
     ///     - Any other error that might occur during retrieval.
@@ -182,7 +182,7 @@ public extension Server {
     ///
     /// - Throws:
     ///     - ``RainmakerError/notFound`` when the user has no session with this identifier.
-    ///     - ``RainmakerError/unexpectedStatus(code:)`` with `400` when the server refuses the message, for example for an attachment the user cannot access.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` with `400` when the server refuses the message, for example because its text is too long.
     ///     - The same errors as ``assistantSessions()`` otherwise.
     ///
     func sendAssistantMessage(_ content: String, attachments: [AssistantAttachment] = [], toSession sessionId: Int) async throws -> AssistantMessage {
@@ -204,7 +204,7 @@ public extension Server {
     ///     - sessionId: The ``AssistantSession/id`` of the session it belongs to.
     ///
     /// - Throws:
-    ///     - ``RainmakerError/notFound`` when the session or the message does not exist.
+    ///     - ``RainmakerError/notFound`` when the user has no session with this identifier. A missing message is not reported.
     ///     - The same errors as ``assistantSessions()`` otherwise.
     ///
     func deleteAssistantMessage(_ id: Int, inSession sessionId: Int) async throws {
@@ -246,7 +246,7 @@ public extension Server {
     ///
     /// Report on an answer requested with ``requestAssistantReply(inSession:)``.
     ///
-    /// This is a single request: a client polls it, for example once a second, until the answer is no longer pending.
+    /// This does not wait for the answer: a client polls it, for example once a second, until the answer is no longer pending.
     ///
     /// - Parameters:
     ///     - taskId: The identifier ``requestAssistantReply(inSession:)`` returned.
@@ -255,7 +255,7 @@ public extension Server {
     /// - Returns: Whether the answer is pending, complete or failed.
     ///
     /// - Throws:
-    ///     - ``RainmakerError/notFound`` when the session or the task does not exist.
+    ///     - ``RainmakerError/notFound`` when the session or the task does not exist, or when the answer was complete more than ten minutes ago but its message does not exist, for example because the user deleted it on another device.
     ///     - The same errors as ``assistantSessions()`` otherwise.
     ///
     func assistantReply(forTask taskId: Int, inSession sessionId: Int) async throws -> AssistantReply {
@@ -268,6 +268,13 @@ public extension Server {
         switch (urlResponse as? HTTPURLResponse)?.statusCode {
             case 417:
                 let pending = try decodePayload(AssistantGenerationResponse.Pending.self, from: data, describing: "the state of the pending answer")
+
+                // The task succeeded, but no message carries it: the server has not stored the message yet, or the message does not exist any more.
+                // Only the time tells, and it has to be generous, because the server stores the message of a spoken answer after another task for the speech, and its clock can differ from the one of this device.
+                if pending.taskStatus == 3, let end = try await task(taskId).end, end < Date(timeIntervalSinceNow: -600) {
+                    throw RainmakerError.notFound
+                }
+
                 return .pending(slowPickup: pending.slowPickup ?? false)
             case 400:
                 let failure = try? jsonDecoder.decode(AssistantGenerationResponse.Failure.self, from: data)
@@ -276,7 +283,7 @@ public extension Server {
             default:
                 let data = try assistantResponse(answering: data, urlResponse)
                 let message = try decodePayload(AssistantMessage.self, from: data, describing: "the answer")
-                let actions = try decodePayload(AssistantGenerationResponse.PendingActions.self, from: data, describing: "the actions of the answer").sessionAgencyPendingActions ?? []
+                let actions = try decodePayload(AssistantGenerationResponse.SessionState.self, from: data, describing: "the actions of the answer").sessionAgencyPendingActions ?? []
 
                 return actions.isEmpty ? .completed(message) : .needsConfirmation(message, actions: actions)
         }
@@ -320,7 +327,7 @@ public extension Server {
     /// - Returns: The identifier of the task generating the next answer, which ``assistantReply(forTask:inSession:)`` reports on.
     ///
     /// - Throws:
-    ///     - ``RainmakerError/unexpectedStatus(code:)`` with `400` when no actions wait in the session.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` with `400` when the actions are to be confirmed but none wait in the session. A rejection starts a new answer in that case.
     ///     - The same errors as ``requestAssistantReply(inSession:)`` otherwise.
     ///
     func answerAssistantActions(confirming: Bool, inSession sessionId: Int) async throws -> Int {
@@ -339,7 +346,7 @@ public extension Server {
     ///
     /// Send a request to Assistant's chat API and return the body of a successful answer.
     ///
-    /// The chat endpoints live below the OCS root but answer with plain JSON instead of the OCS envelope, with the HTTP status as the outcome and `{"error": …}` as the body of a failure. A `404` which carries the OCS envelope instead comes from OCS itself, because no app serves the route, which is how a missing Assistant app is told apart from a missing session or message.
+    /// The chat endpoints live below the OCS root but answer with plain JSON instead of the OCS envelope, with the HTTP status as the outcome and `{"error": …}` as the body of a failure. A `404` which carries the OCS envelope instead comes from OCS itself, because no app serves the route, which is how a missing Assistant app is told apart from a missing session or message. A `412` does not come from Assistant either: the server answers it when an administrator limited the app to groups the account is not in.
     ///
     internal func assistantResponse(for request: URLRequest) async throws -> Data {
         let (data, urlResponse) = try await session.data(for: request)
@@ -367,6 +374,10 @@ public extension Server {
             }
 
             throw RainmakerError.notFound
+        }
+
+        if response.statusCode == 412 {
+            throw RainmakerError.appUnavailable(app: "assistant")
         }
 
         throw RainmakerError.unexpectedStatus(code: response.statusCode)

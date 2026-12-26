@@ -13,6 +13,25 @@ The HTTP and the WebSocket sides are separate because a `URLSession` typed as ``
 
 ## Topics
 
+### Creating a Server
+
+- ``Server/init(address:password:user:session:webSocket:userAgent:)``
+- ``Server/address``
+- ``Server/password``
+- ``Server/user``
+- ``Server/userAgent``
+
+### Addresses and Path Prefixes
+
+- ``Server/appsAddress``
+- ``Server/OCSAddress``
+- ``Server/webDAVAddress``
+- ``Server/webDAVPathPrefix``
+- ``Server/uploadsAddress``
+- ``Server/trashbinAddress``
+- ``Server/trashbinPathPrefix``
+- ``Server/trashbinRestoreAddress``
+
 ### Building Requests
 
 - ``Server/makeAppRequest(for:method:queryItems:)``

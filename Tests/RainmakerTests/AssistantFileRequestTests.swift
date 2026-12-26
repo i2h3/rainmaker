@@ -65,6 +65,23 @@ import Testing
         }
     }
 
+    @Test("An upload reports an app which is missing or which the account may not use as unavailable", arguments: [404, 412])
+    func unavailableApp(statusCode: Int) async {
+        let mock = MockRequesting(body: Data(), statusCode: statusCode)
+        await #expect(throws: RainmakerError.appUnavailable(app: "assistant")) {
+            try await makeServer(session: mock).uploadAssistantFile(Data(), fileName: "voice.m4a")
+        }
+    }
+
+    @Test("A download reports an app which the account may not use as unavailable", arguments: [AssistantRole.human, .assistant])
+    func restrictedDownload(role: AssistantRole) async {
+        let mock = MockRequesting(body: Data(), statusCode: 412)
+        let attachment = AssistantAttachment(type: .audio, fileId: 115)
+        await #expect(throws: RainmakerError.appUnavailable(app: "assistant")) {
+            try await makeServer(session: mock).downloadAssistantAttachment(attachment, of: message(role: role, taskId: 21, attachment: attachment), to: makeDestination())
+        }
+    }
+
     @Test("Downloads an attachment of the user from the user's files")
     func downloadHuman() async throws {
         let mock = MockRequesting(body: Data("audio".utf8), headerFields: ["Content-Type": "audio/mp4"])

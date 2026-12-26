@@ -8,6 +8,9 @@ import Foundation
 ///
 /// See the [files_lock](https://github.com/nextcloud/files_lock) server app for further information.
 ///
+/// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
+///
+@nonexhaustive
 public enum Lock: Model, Hashable {
     ///
     /// A user locked the item by hand.

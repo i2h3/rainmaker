@@ -17,7 +17,7 @@ import Testing
     ///
     /// The pending action as the server lists it, after it replaced the tool's name with a translated title and added an icon.
     ///
-    let action = #"{"name":"Send a message to a Talk conversation","args":{"conversation_name":"Alice","message":"Hello from Rainmaker.","silent":false,"recipients":["alice","bob"]},"id":"k70U3EG8h","type":"tool_call","impulse_radius":"external","destructive":false,"reversibility":"irreversible","item_count":1,"item_count_exact":true,"unchecked":[],"highlighted":["message"],"labels":{"conversation":"Alice"},"icon":"Send"}"#
+    let action = #"{"name":"Send a message to a Talk conversation","args":{"conversation_name":"Alice","message":"Hello from Rainmaker.","silent":false,"recipients":["alice","bob"],"file":{"path":"/Plan.md","name":"Plan.md","size":12,"shared":true,"owner":"alice"}},"id":"k70U3EG8h","type":"tool_call","impulse_radius":"external","destructive":false,"reversibility":"irreversible","item_count":1,"item_count_exact":true,"unchecked":[],"highlighted":["message"],"labels":{"conversation":"Alice"},"icon":"Send"}"#
 
     ///
     /// Create a server answering every request through `session`.
@@ -51,7 +51,7 @@ import Testing
         #expect(action.id == "k70U3EG8h")
         #expect(action.name == "Send a message to a Talk conversation")
         #expect(action.icon == "Send")
-        #expect(action.arguments == ["conversation_name": "Alice", "message": "Hello from Rainmaker.", "silent": "false", "recipients": #"["alice","bob"]"#])
+        #expect(action.arguments == ["conversation_name": "Alice", "message": "Hello from Rainmaker.", "silent": "false", "recipients": #"["alice","bob"]"#, "file": #"{"name":"Plan.md","owner":"alice","path":"/Plan.md","shared":true,"size":12}"#])
         #expect(action.highlightedArguments == ["message"])
         #expect(action.labels == ["conversation": ["Alice"]])
         #expect(action.isDestructive == false)

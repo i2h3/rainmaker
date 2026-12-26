@@ -16,6 +16,7 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
     /// Carries the identifier of the app, e.g. `"notes"` for the features built on ``Notes``.
     /// The notes features report this when an endpoint of the notes app answers with a not found status the app itself did not send, which is what the server does for the routes of an app it does not serve. It is kept apart from ``notFound``, which those features reserve for a note or an attachment that does not exist, so that a client keeping its own copy of notes never takes a missing app for notes which were deleted. The exception is the retrieval of an attachment through ``Server/attachment(at:ofNote:)`` and ``Server/downloadAttachment(at:ofNote:to:force:)``, which reports an absent app as ``notFound`` as well, because the notes app answers every failure of that request with the same bare not found status; the ``Notes`` capability tells the cases apart.
     /// A server whose `index.php` routing is broken or whose reverse proxy swallows the route answers the same way, so those causes cannot be told apart from the response alone.
+    /// The Assistant features also report this when an administrator limited the app to groups the account is not in.
     ///
     case appUnavailable(app: String)
 

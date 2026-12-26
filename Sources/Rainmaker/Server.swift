@@ -247,12 +247,9 @@ public final class Server: Sendable {
             return allItems
         }
 
-        let normalizedPath = path.hasSuffix("/") ? String(path.dropLast()) : path
+        let folder = normalizeKey(path)
 
-        return allItems.filter { item in
-            let normalizedItemPath = item.path.hasSuffix("/") ? String(item.path.dropLast()) : item.path
-            return normalizedPath != normalizedItemPath
-        }
+        return allItems.filter { normalizeKey($0.path) != folder }
     }
 
     ///
@@ -283,20 +280,20 @@ public final class Server: Sendable {
     ///
     /// Normalize a path so that it can be used as a key for matching local and remote items.
     ///
-    /// Strips surrounding slashes so that `"/Foo/"`, `"Foo/"`, `"/Foo"`, and `"Foo"` all collapse to `"Foo"`.
+    /// Resolves needless slashes, `.` and `..` like the server does, so that `"/Foo/Bar/"`, `"Foo//Bar"`, `"./Foo/Bar"`, and `"Foo/Baz/../Bar"` all collapse to `"Foo/Bar"`.
+    /// A path which kept one of them would match no item the server lists, and a forced upload would take everything in the folder for orphaned.
     ///
     private func normalizeKey(_ path: String) -> String {
-        var slice = Substring(path)
-
-        while slice.hasPrefix("/") {
-            slice = slice.dropFirst()
-        }
-
-        while slice.hasSuffix("/") {
-            slice = slice.dropLast()
-        }
-
-        return String(slice)
+        path.split(separator: "/").reduce(into: [Substring]()) { names, name in
+            switch name {
+                case ".":
+                    break
+                case "..":
+                    _ = names.popLast()
+                default:
+                    names.append(name)
+            }
+        }.joined(separator: "/")
     }
 
     ///
@@ -330,7 +327,8 @@ public final class Server: Sendable {
         let destinationComponents = destination.resolvingSymlinksInPath().pathComponents
 
         for case let fileURL as URL in localEnumerator {
-            let fileComponents = fileURL.resolvingSymlinksInPath().pathComponents
+            // Only the folder of the item is resolved, because a symbolic link belongs under its own name rather than under the one of its target.
+            let fileComponents = fileURL.deletingLastPathComponent().resolvingSymlinksInPath().pathComponents + [fileURL.lastPathComponent]
 
             guard fileComponents.count > destinationComponents.count else {
                 continue
@@ -381,6 +379,26 @@ public final class Server: Sendable {
         }
 
         // Compare and derive actions.
+        // Delete local items not present in the remote state or of another kind there, deepest first so a directory is never removed before its still-pending child entries (`removeItem` on a directory removes recursively, which would invalidate the URLs captured for those children and surface as a confusing failure).
+        // This comes before the downloads, because a volume which ignores case, as that of a Mac usually does, still finds an item renamed only in the case of its letters under its old name, so the item would be skipped as up to date and then deleted.
+        // An item which cannot be deleted, such as a locked one, must not keep the others from arriving, so its error is thrown at the end.
+
+        var deletionError: (any Error)?
+
+        if force {
+            let orphanedItems = localItemsByRelativePath
+                .filter { remoteItemsByRelativePath[$0.key]?.isDirectory != isDirectory(at: $0.value.resolvingSymlinksInPath()) }
+                .sorted { $0.key.components(separatedBy: "/").count > $1.key.components(separatedBy: "/").count }
+
+            for (_, url) in orphanedItems where fileManager.fileExists(atPath: url.compatibilityPath(percentEncoded: false)) {
+                do {
+                    try fileManager.removeItem(at: url)
+                } catch {
+                    deletionError = deletionError ?? error
+                }
+            }
+        }
+
         // Create remote directories locally, shallowest first.
 
         let remoteDirectories = remoteItems
@@ -409,23 +427,8 @@ public final class Server: Sendable {
             try await downloadFile(file.path, to: localURL, force: force, remoteItem: file)
         }
 
-        // Delete local items not present in the remote state, deepest first so a directory is never removed before its still-pending child entries (`removeItem` on a directory removes recursively, which would invalidate the URLs captured for those children and surface as a confusing failure).
-
-        if force {
-            let remoteRelativePaths = Set(remoteItemsByRelativePath.keys)
-            let orphanedPaths = localItemsByRelativePath.keys
-                .filter { remoteRelativePaths.contains($0) == false }
-                .sorted { $0.components(separatedBy: "/").count > $1.components(separatedBy: "/").count }
-
-            for path in orphanedPaths {
-                guard let url = localItemsByRelativePath[path] else {
-                    continue
-                }
-
-                if fileManager.fileExists(atPath: url.compatibilityPath(percentEncoded: false)) {
-                    try fileManager.removeItem(at: url)
-                }
-            }
+        if let deletionError {
+            throw deletionError
         }
     }
 
@@ -513,6 +516,8 @@ public final class Server: Sendable {
     private func uploadFile(_ source: URL, to remoteFilePath: String, force: Bool, chunkSize: Int) async throws {
         logger.debug("Uploading file from \"\(source.compatibilityPath(percentEncoded: false))\" to \"\(remoteFilePath)\" \(force ? "with" : "without") force...")
 
+        // A symbolic link stands for the file it leads to, whose size and date count.
+        let source = source.resolvingSymlinksInPath()
         let attributes = try fileManager.attributesOfItem(atPath: source.compatibilityPath(percentEncoded: false))
         let localModification = attributes[.modificationDate] as? Date
 
@@ -603,13 +608,24 @@ public final class Server: Sendable {
 
         // Enumerate the local state recursively. This dictionary contains both files and directories which are classified individually below.
         let localItemsByRelativePath = try enumerateLocalFiles(at: source)
+        let localDirectories = localItemsByRelativePath.filter { isDirectory(at: $0.value) }
+        // A symbolic link to a folder or to nothing has no content to send.
+        let localFiles = localItemsByRelativePath.filter { (try? $0.value.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+
+        // The key of the local counterpart of a remote item.
+        func key(of item: Item) -> String {
+            normalizeKey(String(normalizeKey(item.path).dropFirst(normalizedDestination.count)))
+        }
+
+        // Delete remote items which are of another kind locally. This comes first, because neither can a file take the place of a folder, nor a folder the one of a file.
+        if force {
+            for item in remoteItems where (item.isDirectory ? localFiles : localDirectories)[key(of: item)] != nil {
+                try await delete(item.path)
+            }
+        }
 
         // Create local directories on the remote, shallowest first so a parent always precedes its children.
-        let localDirectories = localItemsByRelativePath
-            .filter { isDirectory(at: $0.value) }
-            .sorted { $0.key.components(separatedBy: "/").count < $1.key.components(separatedBy: "/").count }
-
-        for (relativePath, _) in localDirectories {
+        for (relativePath, _) in localDirectories.sorted(by: { $0.key.components(separatedBy: "/").count < $1.key.components(separatedBy: "/").count }) {
             let remotePath = normalizedDestination.isEmpty ? "/\(relativePath)" : "/\(normalizedDestination)/\(relativePath)"
 
             do {
@@ -620,8 +636,6 @@ public final class Server: Sendable {
         }
 
         // Upload new and changed files.
-        let localFiles = localItemsByRelativePath.filter { isDirectory(at: $0.value) == false }
-
         for (relativePath, localURL) in localFiles {
             let remotePath = normalizedDestination.isEmpty ? "/\(relativePath)" : "/\(normalizedDestination)/\(relativePath)"
             try await uploadFile(localURL, to: remotePath, force: force, chunkSize: chunkSize)
@@ -629,10 +643,8 @@ public final class Server: Sendable {
 
         // Delete remote items not present in the local state, deepest first so a directory is never removed before its still-pending child entries (deleting a directory removes its contents recursively, which would invalidate the paths captured for those children).
         if force {
-            let localRelativePaths = Set(localItemsByRelativePath.keys)
-
             let orphanedItems = remoteItems
-                .filter { localRelativePaths.contains(normalizeKey(String(normalizeKey($0.path).dropFirst(normalizedDestination.count)))) == false }
+                .filter { localItemsByRelativePath[key(of: $0)] == nil }
                 .sorted { $0.path.components(separatedBy: "/").count > $1.path.components(separatedBy: "/").count }
 
             for item in orphanedItems {
@@ -992,7 +1004,7 @@ extension Server: Serving {
     /// | File | Changed | Contains file with same name | `true` | Overwrite local file |
     /// | Directory | Exists | Empty | `false` | Download content of source directory to destination directory |
     /// | Directory | Exists | Not empty | `false` | Cancel with conflict error |
-    /// | Directory | Exists | Not empty | `true` | Delete local files which are not present in the remote state, replace local files with the state of their remote counterparts, download locally missing files which exist in the remote state  |
+    /// | Directory | Exists | Not empty | `true` | Delete local items which are not present in the remote state or which are a file there and a folder here or the other way around, replace local files with the state of their remote counterparts, download locally missing files which exist in the remote state  |
     ///
     /// - Parameters:
     ///     - source: The file or root directory to download.
@@ -1005,6 +1017,8 @@ extension Server: Serving {
     /// - Throws:
     ///     - If a file is downloaded and an equally named file already exists in the destination directory.
     ///     - If a directory is downloaded and the destination directory is not empty.
+    ///     - If a local item which is not present in the remote state cannot be deleted. The others have arrived by then.
+    ///     - If the calling task is cancelled.
     ///
     public func download(_ source: String, to destination: URL, force: Bool = false) async throws {
         try requireCredentials()
@@ -1035,10 +1049,12 @@ extension Server: Serving {
     /// | File | Larger than `chunkSize` | any | any | As above, but sent in chunks the server assembles |
     /// | Directory | Exists | Empty or absent | `false` | Upload content of source directory into destination directory |
     /// | Directory | Exists | Not empty | `false` | Cancel with conflict error |
-    /// | Directory | Exists | Not empty | `true` | Delete remote items which are not present in the local state, replace remote files with the state of their local counterparts, upload remotely missing files which exist in the local state |
+    /// | Directory | Exists | Not empty | `true` | Delete remote items which are not present in the local state or which are a file here and a folder there or the other way around, replace remote files with the state of their local counterparts, upload remotely missing files which exist in the local state |
     ///
     /// The local modification date of an uploaded file is preserved on the server via the `X-OC-Mtime` header so that future synchronization runs can detect unchanged files.
     /// The header is omitted for a modification date at or before the Unix epoch and for one which cannot be expressed as a whole number of seconds, in which case the server records the upload time instead.
+    ///
+    /// A symbolic link is uploaded under its own name as the file it leads to. In a directory, links to other directories and broken ones are left out.
     ///
     /// A file larger than `chunkSize` is not sent in a single request but as a sequence of chunks the server assembles once the last one has arrived, which keeps uploads of large files within the request size and time limits of the server and any reverse proxy in front of it.
     /// The chunks are staged in a folder below ``uploadsAddress`` and sent one after another; a failure at any point removes that folder again, and the server discards a stale one by itself after a day.
@@ -1086,6 +1102,9 @@ extension Server: Serving {
     /// The use of an asynchronous stream makes it suitable for paginated and continuous processing without waiting for all results to come in first.
     /// This can also avoid peaks in memory usage.
     ///
+    /// Cancelling the task which iterates the stream, or dropping the stream before its end, ends the requests as well.
+    /// A cancelled iteration ends without an error, so check `Task.isCancelled` before taking the items received for all of them.
+    ///
     /// - Parameters:
     ///     - path: The root directory to enter.
     ///     - recursively: Whether subdirectories should be traversed, too.
@@ -1120,11 +1139,13 @@ extension Server: Serving {
         logger.debug("Enumerating items\(recursively ? " recursively" : "") at path: \(path)")
 
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
                     let items = try await content(at: path)
 
                     for item in items {
+                        // The iteration of a subdirectory below ends without an error when it is cancelled, so without this check the next one would still be requested.
+                        try Task.checkCancellation()
                         continuation.yield(item)
 
                         guard recursively, item.isDirectory else {
@@ -1144,6 +1165,10 @@ extension Server: Serving {
                     continuation.finish(throwing: error)
                 }
             }
+
+            continuation.onTermination = { _ in
+                task.cancel()
+            }
         }
     }
 
@@ -1159,7 +1184,9 @@ extension Server: Serving {
     ///
     /// - Returns: All items found at the given path (and, optionally, in its subdirectories) collected in an array.
     ///
-    /// - Throws: Any error that might occur during the listing of a remote directory.
+    /// - Throws:
+    ///     - `CancellationError` when the calling task is cancelled before all items were found.
+    ///     - Any other error that might occur during the listing of a remote directory.
     ///
     public func enumerate(at path: String, recursively: Bool) async throws -> [Item] {
         var items = [Item]()
@@ -1168,6 +1195,9 @@ extension Server: Serving {
         for try await item in stream {
             items.append(item)
         }
+
+        // The iteration of a stream ends without an error in a cancelled task, and what it found by then must not pass for everything there is.
+        try Task.checkCancellation()
 
         return items
     }
@@ -2136,7 +2166,8 @@ extension Server: Serving {
         logger.debug("Fetching the avatar of user \(userId)...")
 
         // The dark variant has a sub-route of its own, exactly as the Talk conversation avatar does, and is preferred for the same reason: a path tells the two responses apart wherever requests are keyed by their URL.
-        var path = "avatar/\(userId)/\(size.rawValue)"
+        // The path names `index.php`, because a server which does not rewrite addresses offers the route only below it.
+        var path = "index.php/avatar/\(userId)/\(size.rawValue)"
 
         if darkTheme {
             path += "/dark"

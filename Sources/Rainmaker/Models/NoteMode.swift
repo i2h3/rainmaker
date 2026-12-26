@@ -10,6 +10,9 @@ import Foundation
 ///
 /// The raw values are the strings the server sends. A value this library does not know about does not decode as a case but leaves ``NotesSettings/noteMode`` `nil`, which is why this enum needs no catch-all case.
 ///
+/// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
+///
+@nonexhaustive
 public enum NoteMode: String, Model, Hashable, CaseIterable {
     ///
     /// Notes open in the rich text editor of the Nextcloud Text app, equalling the raw representation as `"rich"`.

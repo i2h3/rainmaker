@@ -116,6 +116,14 @@ import Testing
         }
     }
 
+    @Test("An app the account may not use is reported as unavailable")
+    func restrictedApp() async {
+        let mock = MockRequesting(string: #"{"message":"App is not enabled"}"#, statusCode: 412)
+        await #expect(throws: RainmakerError.appUnavailable(app: "assistant")) {
+            try await makeServer(session: mock).assistantSessions()
+        }
+    }
+
     @Test("Requires credentials")
     func credentials() async {
         await #expect(throws: RainmakerError.credentialsRequired) {

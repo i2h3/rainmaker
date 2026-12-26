@@ -20,8 +20,11 @@ struct AssistantActionArgument: Decodable {
 
         if let string = try? container.decode(String.self) {
             text = string
-        } else if let value = try? container.decode(JSONValue.self), let data = try? JSONEncoder().encode(value) {
-            text = String(decoding: data, as: UTF8.self)
+        } else if let value = try? container.decode(JSONValue.self) {
+            let encoder = JSONEncoder()
+            // The order of the keys would change with every answer, and the same arguments would compare as different ones.
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            text = try String(decoding: encoder.encode(value), as: UTF8.self)
         } else {
             text = ""
         }

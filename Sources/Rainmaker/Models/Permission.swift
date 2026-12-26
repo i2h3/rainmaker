@@ -6,6 +6,9 @@
 ///
 /// See [Nextcloud server documentation for developers](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/properties.html#permissions) for further details and reference.
 ///
+/// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
+///
+@nonexhaustive
 public enum Permission: Character, Model {
     ///
     /// Permission to create a new directory within a directory.
@@ -83,19 +86,9 @@ public enum Permission: Character, Model {
     }
 
     ///
-    /// Parse a string of multiple permission letters into a set of ``Permission`` values.
+    /// Parse a string of multiple permission letters into a set of ``Permission`` values, leaving out letters this library does not know, so that a permission of a later server does not make a whole listing fail.
     ///
-    static func parse(_ compound: String) throws -> Set<Permission> {
-        var permissions: Set<Permission> = []
-
-        for character in compound {
-            guard let permission = Self(rawValue: character) else {
-                throw RainmakerError.responseDecodingFailed(reason: "Unknown permission character: \(character)")
-            }
-
-            permissions.insert(permission)
-        }
-
-        return permissions
+    static func parse(_ compound: String) -> Set<Permission> {
+        Set(compound.compactMap(Self.init(rawValue:)))
     }
 }
