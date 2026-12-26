@@ -8,6 +8,9 @@ import Foundation
 ///
 /// The raw values deliberately match the strings the server lists under ``PushNotifications/type``, so the subjects observable over the WebSocket are simply the intersection of the requested subjects with the advertised ones, without any mapping table.
 ///
+/// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
+///
+@nonexhaustive
 public enum ServerSubject: String, Sendable, CaseIterable, Hashable {
     ///
     /// The notifications queued for the user changed, retrievable via ``Server/notifications()``.

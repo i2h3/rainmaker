@@ -9,6 +9,9 @@ import Foundation
 /// Every case is a hint to re-fetch, never a payload: this mirrors how the `notify_push` WebSocket works and lets the polling fallback synthesize the very same hints on a timer, so a client consumes ``Server/events(_:)`` identically regardless of which transport is active.
 /// A client reacts to an event by re-fetching the relevant state itself, for example calling ``Server/notifications()`` in response to ``notifications``.
 ///
+/// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
+///
+@nonexhaustive
 public enum ServerEvent: Sendable, Equatable {
     ///
     /// The stream connected or reconnected, so every subscribed subject should be re-fetched to reconcile anything missed while offline.

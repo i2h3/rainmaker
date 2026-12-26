@@ -116,7 +116,7 @@ public final class Server: Sendable {
     ///
     /// Looks like `"/remote.php/dav/files/<user>"`.
     ///
-    public let webDAVPathPrefix: String
+    let webDAVPathPrefix: String
 
     ///
     /// WebDAV root address for the account on the server.
@@ -142,7 +142,7 @@ public final class Server: Sendable {
     ///
     /// Looks like `"/remote.php/dav/trashbin/<user>/trash"`.
     ///
-    public let trashbinPathPrefix: String
+    let trashbinPathPrefix: String
 
     ///
     /// WebDAV address of the user's trash bin on the server.
@@ -2506,7 +2506,7 @@ extension Server: Serving {
     ///
     /// Set up a URL request specifically for WebDAV interaction.
     ///
-    /// The given `path` is resolved relative to the account's WebDAV files root (see ``Server/webDAVPathPrefix``, e.g. `"/remote.php/dav/files/<user>"`).
+    /// The given `path` is resolved relative to the account's WebDAV files root (see ``Server/webDAVAddress``, e.g. `"/remote.php/dav/files/<user>"`).
     ///
     /// Unlike ``makeOCSRequest(for:method:queryItems:)``, credentials are required for this call.
     ///

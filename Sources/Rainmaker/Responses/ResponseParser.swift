@@ -115,10 +115,10 @@ enum ResponseParser {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to get id for: \(href.absoluteString)")
         }
 
-        // MARK: instanceId
+        // MARK: fileId
 
-        guard let instanceId = prop.firstElement(forName: "oc:fileid")?.stringValue else {
-            throw RainmakerError.responseDecodingFailed(reason: "Failed to get instance id for: \(href.absoluteString)")
+        guard let fileId = (prop.firstElement(forName: "oc:fileid")?.stringValue).flatMap({ Int($0) }) else {
+            throw RainmakerError.responseDecodingFailed(reason: "Failed to get file id for: \(href.absoluteString)")
         }
 
         // MARK: permissions
@@ -206,10 +206,10 @@ enum ResponseParser {
             contentType: contentType,
             creation: creationDate,
             entityTag: entityTag,
+            fileId: fileId,
             hasPreview: hasPreview,
             href: href,
             id: id,
-            instanceId: instanceId,
             isDirectory: isDirectory,
             isEncrypted: isEncrypted,
             isFavorite: isFavorite,

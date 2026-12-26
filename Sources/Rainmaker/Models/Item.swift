@@ -50,6 +50,13 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
     public let entityTag: String
 
     ///
+    /// The number which identifies the item on the server it is located on.
+    ///
+    /// It is the same number as in ``ServerEvent/files(ids:)``, ``ActivityPreview/fileId`` and ``AssistantUpload/fileId``, while ``id`` also holds the identifier of the server.
+    ///
+    public let fileId: Int
+
+    ///
     /// Whether a preview for the item is available or not.
     ///
     public let hasPreview: Bool
@@ -63,11 +70,6 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
     /// The globally unique file identifier namespaced by the server identifier.
     ///
     public let id: String
-
-    ///
-    /// The unique identifier of the item specific on the server it is located on.
-    ///
-    public let instanceId: String
 
     ///
     /// Whether the item is a directory or file.
@@ -169,10 +171,10 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
         case contentType
         case creation
         case entityTag
+        case fileId
         case hasPreview
         case href
         case id
-        case instanceId
         case isDirectory
         case isEncrypted
         case isFavorite
@@ -198,10 +200,10 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
         try container.encodeIfPresent(contentType, forKey: .contentType)
         try container.encode(creation, forKey: .creation)
         try container.encode(entityTag, forKey: .entityTag)
+        try container.encode(fileId, forKey: .fileId)
         try container.encode(hasPreview, forKey: .hasPreview)
         try container.encode(href, forKey: .href)
         try container.encode(id, forKey: .id)
-        try container.encode(instanceId, forKey: .instanceId)
         try container.encode(isDirectory, forKey: .isDirectory)
         try container.encode(isEncrypted, forKey: .isEncrypted)
         try container.encode(isFavorite, forKey: .isFavorite)

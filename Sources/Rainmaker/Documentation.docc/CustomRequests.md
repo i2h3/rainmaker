@@ -21,15 +21,13 @@ The HTTP and the WebSocket sides are separate because a `URLSession` typed as ``
 - ``Server/user``
 - ``Server/userAgent``
 
-### Addresses and Path Prefixes
+### Addresses
 
 - ``Server/appsAddress``
 - ``Server/OCSAddress``
 - ``Server/webDAVAddress``
-- ``Server/webDAVPathPrefix``
 - ``Server/uploadsAddress``
 - ``Server/trashbinAddress``
-- ``Server/trashbinPathPrefix``
 - ``Server/trashbinRestoreAddress``
 
 ### Building Requests
