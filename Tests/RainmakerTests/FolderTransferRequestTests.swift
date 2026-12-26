@@ -225,6 +225,42 @@ import Testing
         }
     }
 
+    @Test("A forced download deletes nothing behind a symbolic link to a folder, and lets everything else arrive when an item of another kind is in the way there", arguments: [("/Backup/Album/Plan", "Plan/Thesis.txt"), ("/Backup/Album/Plan/", "Plan"), ("/Backup/Album/Plan/New.txt", "Plan"), ("/Backup/Album/Plan/New.txt", nil)] as [(String, String?)])
+    func itemOfAnotherKindBehindLink(path: String, item: String?) async throws {
+        let elsewhere = try makeFolder(item.map { [$0: "outside"] } ?? [:])
+        let folder = try makeFolder()
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("Album"), withDestinationURL: elsewhere)
+
+        defer {
+            try? FileManager.default.removeItem(at: elsewhere)
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        // Without an item, a link which leads to nothing is in the way.
+        if item == nil {
+            try FileManager.default.createSymbolicLink(at: elsewhere.appendingPathComponent("Plan"), withDestinationURL: elsewhere.appendingPathComponent("Missing"))
+        }
+
+        let existing = try contents(of: elsewhere)
+
+        // Everything on the server is newer than what is in the way.
+        let remote = MemoryWebDAV([])
+        remote.write(path.hasSuffix("/") ? nil : "remote", to: path, modification: Date().addingTimeInterval(3600))
+        remote.write("remote", to: "/Backup/Album/1.jpg")
+        remote.write("remote", to: "/Backup/Zoo.txt")
+
+        await #expect(throws: RainmakerError.fileAlreadyExists(folder.appendingPathComponent("Album/Plan", isDirectory: false))) {
+            try await makeServer(session: MockRequesting(responder: remote.answer)).download("/Backup", to: folder, force: true)
+        }
+
+        #expect(try contents(of: elsewhere) == ["1.jpg"] + existing)
+        #expect(try contents(of: folder) == ["Album", "Zoo.txt"])
+
+        if let item {
+            #expect(try text(of: elsewhere.appendingPathComponent(item)) == "outside")
+        }
+    }
+
     // MARK: - Uploads
 
     @Test("A forced upload deletes only what is missing locally, however the destination is written", arguments: ["/Backup/2026", "Backup/2026", "./Backup//2026/", "/Photos/../Backup/2026"])

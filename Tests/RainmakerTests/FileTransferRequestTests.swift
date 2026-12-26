@@ -25,11 +25,37 @@ import Testing
         let remote = MemoryWebDAV([])
         remote.write("remote", to: "/Report.pdf", modification: Date().addingTimeInterval(3600))
 
+        let session = MockRequesting(responder: remote.answer)
+
         await #expect(throws: RainmakerError.fileAlreadyExists(folder.appendingPathComponent("Report.pdf", isDirectory: false))) {
-            try await makeServer(session: MockRequesting(responder: remote.answer)).download("/Report.pdf", to: folder, force: force)
+            try await makeServer(session: session).download("/Report.pdf", to: folder, force: force)
         }
 
         #expect(try contents(of: folder) == ["Report.pdf", "Report.pdf/Thesis.txt"])
+        #expect(session.requests.contains { $0.httpMethod == "GET" } == false)
+    }
+
+    @Test("A folder which appears during a forced download of the file is not replaced either")
+    func folderAppearingDuringDownload() async throws {
+        let folder = try makeFolder()
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        let remote = MemoryWebDAV(["/Report.pdf"])
+
+        remote.willAnswer = { request in
+            if request.httpMethod == "GET" {
+                try? FileManager.default.createDirectory(at: folder.appendingPathComponent("Report.pdf/Chapters"), withIntermediateDirectories: true)
+            }
+        }
+
+        await #expect(throws: RainmakerError.fileAlreadyExists(folder.appendingPathComponent("Report.pdf", isDirectory: false))) {
+            try await makeServer(session: MockRequesting(responder: remote.answer)).download("/Report.pdf", to: folder, force: true)
+        }
+
+        #expect(try contents(of: folder) == ["Report.pdf", "Report.pdf/Chapters"])
     }
 
     @Test("A downloaded file is named like in its path, whatever name the server displays")
@@ -91,6 +117,27 @@ import Testing
 
             #expect(session.requests.contains { $0.httpMethod == "GET" } == false)
         }
+    }
+
+    @Test("A forced download replaces a file only when it changed, even within the same second", arguments: [("local", 1_600_000_000.75, false), ("local again", 1_600_000_000.75, true), ("local", 1_599_999_999.75, true), ("local again", 1_600_000_001, false)])
+    func unchangedLocalFile(text: String, localModification: TimeInterval, isReplaced: Bool) async throws {
+        let folder = try makeFolder(["Plan.txt": text])
+        let file = folder.appendingPathComponent("Plan.txt")
+        try setModification(of: file, to: localModification)
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        // The text on the server is as long as the shorter local one.
+        let remote = MemoryWebDAV([])
+        remote.write("cloud", to: "/Plan.txt", modification: Date(timeIntervalSince1970: 1_600_000_000))
+
+        let session = MockRequesting(responder: remote.answer)
+        try await makeServer(session: session).download("/Plan.txt", to: folder, force: true)
+
+        #expect(session.requests.contains { $0.httpMethod == "GET" } == isReplaced)
+        #expect(try self.text(of: file) == (isReplaced ? "cloud" : text))
     }
 
     // MARK: - Uploads
