@@ -35,15 +35,15 @@ struct Upload: AsyncParsableCommand {
     var source: String
 
     ///
-    /// The remote directory to upload the source into.
+    /// The remote directory to upload the source into, or `nil` for the root folder of the account.
     ///
-    @Option(help: "Remote folder to upload into.")
-    var destination: String = "/"
+    @Option(help: "Remote folder to upload into. Defaults to the root folder of the account, but has to be given with --force.")
+    var destination: String?
 
     ///
-    /// Whether existing remote files should be overwritten with the local state.
+    /// Whether the remote state should be replaced with the local one, which requires a ``destination``.
     ///
-    @Flag(help: "Whether to overwrite existing remote files with the local state.")
+    @Flag(help: "Whether to replace the remote state with the local one. Overwrites older remote files. When a folder is uploaded, everything else in the destination is deleted.")
     var force: Bool = false
 
     ///
@@ -51,6 +51,15 @@ struct Upload: AsyncParsableCommand {
     ///
     @Option(help: "Size in bytes of the chunks a file larger than this is uploaded in. Raised to 5 MiB when smaller.")
     var chunkSize: Int = Server.defaultChunkSize
+
+    ///
+    /// Refuses a forced upload without a destination, because the content of the whole account would be deleted in favor of the source.
+    ///
+    func validate() throws {
+        if force, destination == nil {
+            throw ValidationError("--force requires --destination, because everything else in the destination is deleted when a folder is uploaded.")
+        }
+    }
 
     ///
     /// Runs the command.
@@ -66,6 +75,6 @@ struct Upload: AsyncParsableCommand {
         let expandedSource = (source as NSString).expandingTildeInPath
         let sourceURL = URL(fileURLWithPath: expandedSource)
 
-        try await server.upload(sourceURL, to: destination, force: force, chunkSize: chunkSize)
+        try await server.upload(sourceURL, to: destination ?? "/", force: force, chunkSize: chunkSize)
     }
 }

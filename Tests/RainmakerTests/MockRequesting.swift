@@ -13,7 +13,7 @@ import Foundation
 ///
 final class MockRequesting: Requesting, @unchecked Sendable {
     ///
-    /// Builds the response to a request, for mocks whose answer depends on the request, or throws like a session which lost its connection.
+    /// Builds the response to a request, for mocks whose answer depends on the request, or throws like a session which lost its connection. The request carries the bytes of an uploaded file in its `httpBody`, as in ``requests``.
     ///
     typealias Responder = @Sendable (URLRequest) throws -> (body: Data, statusCode: Int, headerFields: [String: String]?)
 
@@ -169,6 +169,6 @@ final class MockRequesting: Requesting, @unchecked Sendable {
         var captured = request
         captured.httpBody = try Data(contentsOf: fileURL)
         capture(captured, uploadingFrom: fileURL)
-        return try answer(request)
+        return try answer(captured)
     }
 }

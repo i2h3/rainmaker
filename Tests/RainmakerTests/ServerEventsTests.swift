@@ -246,6 +246,19 @@ import Testing
         #expect(connector.openedChannelCount == 3)
     }
 
+    @Test("Falls Back To Polling When The Server Never Answers The Credentials", .enabled(if: ServerEventCoordinator.platformSupportsWebSocket))
+    func fallsBackToPollingWhenTheServerNeverAnswersTheCredentials() async throws {
+        let silent = { MockWebSocketChannel(frames: [], ignoresTaskCancellation: true) }
+        let connector = MockWebSocketConnecting(channels: [silent(), silent(), silent()])
+        let server = makeServer(session: MockRequesting(string: capabilities(pushing: ["notifications"])), webSocket: connector)
+        let stream = makeStream(server: server, options: ServerEventOptions(subjects: [.notifications], pollInterval: 0.03), pongTimeout: 0.03, rediscoverInterval: 30)
+
+        // Only closing the channel ends its receive(), as with a `URLSessionWebSocketTask`.
+        let events = try await firstEvents(2, from: stream)
+        #expect(events == [.connected, .notifications])
+        #expect(connector.openedChannelCount == 3)
+    }
+
     @Test("Authenticated Connection Resets The Connection Failure Count", .enabled(if: ServerEventCoordinator.platformSupportsWebSocket))
     func authenticatedConnectionResetsTheConnectionFailureCount() async throws {
         let failing = { MockWebSocketChannel(frames: [], closesWhenExhausted: true) }

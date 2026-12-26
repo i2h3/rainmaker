@@ -4,6 +4,11 @@ Browse, download, upload and reorganize the files of an account over WebDAV, and
 
 ## Overview
 
+``Server/download(_:to:force:)`` and ``Server/upload(_:to:force:chunkSize:)`` transfer a file or the content of a folder.
+Unless they are forced, they overwrite and delete nothing.
+A forced transfer of a folder deletes everything in the destination which the source does not contain, while a newer file in the destination is kept, and a single file never takes the place of a folder.
+Symbolic links stand for what they lead to, and a folder with names the local volume takes for the same one, such as `Photo.jpg` and `photo.jpg`, is not downloaded.
+
 A file larger than the chunk size is uploaded in chunks the server assembles, which keeps large uploads within the request limits of the server and any reverse proxy in front of it.
 The ``ChunkedUpload`` capability advertises the limits a server suggests for that.
 

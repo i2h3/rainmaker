@@ -247,9 +247,9 @@ public final class Server: Sendable {
             return allItems
         }
 
-        let folder = normalizeKey(path)
+        let folder = path.pathNames
 
-        return allItems.filter { normalizeKey($0.path) != folder }
+        return allItems.filter { $0.path.pathNames != folder }
     }
 
     ///
@@ -278,32 +278,21 @@ public final class Server: Sendable {
     }
 
     ///
-    /// Normalize a path so that it can be used as a key for matching local and remote items.
+    /// The names of a remote item below the given remote folder, which is what a local item from ``enumerateLocalFiles(at:)`` is matched with.
     ///
-    /// Resolves needless slashes, `.` and `..` like the server does, so that `"/Foo/Bar/"`, `"Foo//Bar"`, `"./Foo/Bar"`, and `"Foo/Baz/../Bar"` all collapse to `"Foo/Bar"`.
-    /// A path which kept one of them would match no item the server lists, and a forced upload would take everything in the folder for orphaned.
-    ///
-    private func normalizeKey(_ path: String) -> String {
-        path.split(separator: "/").reduce(into: [Substring]()) { names, name in
-            switch name {
-                case ".":
-                    break
-                case "..":
-                    _ = names.popLast()
-                default:
-                    names.append(name)
-            }
-        }.joined(separator: "/")
+    private func names(of item: Item, below folder: String) -> [String] {
+        Array(item.path.pathNames.dropFirst(folder.pathNames.count))
     }
 
     ///
-    /// Enumerate local files recursively and return a dictionary mapping normalized relative paths to their URLs.
+    /// Enumerate local files recursively and return a dictionary mapping the names of their relative paths to their URLs.
     ///
-    /// The result of this method decides which remote items ``uploadDirectory(_:to:force:)`` considers orphaned, so an incomplete result must never be reported as a successful enumeration.
+    /// The result of this method decides which remote items ``uploadDirectory(_:to:force:chunkSize:)`` considers orphaned, so an incomplete result must never be reported as a successful enumeration.
+    /// Symbolic links are part of the result, but nothing below them.
     ///
     /// - Throws: ``RainmakerError/enumeration(_:_:)`` when the local directory cannot be enumerated at all or when enumerating one of its items fails.
     ///
-    private func enumerateLocalFiles(at destination: URL) throws -> [String: URL] {
+    private func enumerateLocalFiles(at destination: URL) throws -> [[String]: URL] {
         logger.debug("Enumerating local files at \"\(destination.compatibilityPath(percentEncoded: false))\"...")
 
         var enumerationErrorItem: URL?
@@ -316,12 +305,12 @@ public final class Server: Sendable {
         }
 
         // A missing enumerator means the local state could not be determined at all, for example because the directory disappeared or became unreadable after the initial existence check.
-        // Returning an empty result in that case would be indistinguishable from a genuinely empty directory, which would make `uploadDirectory(_:to:force:)` classify every remote item as an orphan and delete the entire remote subtree.
+        // Returning an empty result in that case would be indistinguishable from a genuinely empty directory, which would make `uploadDirectory(_:to:force:chunkSize:)` classify every remote item as an orphan and delete the entire remote subtree.
         guard let localEnumerator else {
             throw RainmakerError.enumeration(destination, "Failed to enumerate the local directory.")
         }
 
-        var result = [String: URL]()
+        var result = [[String]: URL]()
         // Use path components rather than string-prefix arithmetic so that resolving symlinks (e.g. macOS' `/var` → `/private/var`)
         // or other inconsistencies between the supplied destination URL and the URLs yielded by the enumerator do not skew the relative path.
         let destinationComponents = destination.resolvingSymlinksInPath().pathComponents
@@ -334,11 +323,9 @@ public final class Server: Sendable {
                 continue
             }
 
-            let relativeComponents = fileComponents.dropFirst(destinationComponents.count)
-            let relativePath = relativeComponents.joined(separator: "/")
-            let normalizedKey = normalizeKey(relativePath)
-            result[normalizedKey] = fileURL
-            logger.debug("Found \"\(normalizedKey)\"")
+            let names = Array(fileComponents.dropFirst(destinationComponents.count))
+            result[names] = fileURL
+            logger.debug("Found \"\(names.joined(separator: "/"))\"")
         }
 
         // The error handler closure is invoked during iteration, so the check must come after the loop.
@@ -364,18 +351,26 @@ public final class Server: Sendable {
 
         // Enumerate local state recursively.
 
-        let localItemsByRelativePath = try enumerateLocalFiles(at: destination)
+        let localItems = try enumerateLocalFiles(at: destination)
 
         // Enumerate remote state recursively.
 
-        let normalizedSource = normalizeKey(source)
         let remoteItems: [Item] = try await enumerate(at: source, recursively: true)
-        var remoteItemsByRelativePath = [String: Item]()
+        var remoteItemsByNames = [[String]: Item]()
+
+        // The server tells names apart which the local volume may take for the same one, so that one of the files would silently replace the other. Every volume of Apple's platforms does so for composed and decomposed letters, and that of a Mac usually does so for upper and lower case, too, and then for "ß" and "ss" as well.
+        // shortcut: volumes in the formats Mac OS Extended and ExFAT keep "ß" and "ss" apart but are treated alike, ask the volume with a temporary file once that matters.
+        let ignoresCase = (try? destination.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames) != true
+        var takenNames = Set<[String]>()
 
         for item in remoteItems {
-            let normalizedItemPath = normalizeKey(item.path)
-            let relativePath = normalizeKey(String(normalizedItemPath.dropFirst(normalizedSource.count)))
-            remoteItemsByRelativePath[relativePath] = item
+            let names = names(of: item, below: source)
+
+            guard takenNames.insert(ignoresCase ? names.map { $0.folding(options: .caseInsensitive, locale: nil) } : names).inserted else {
+                throw RainmakerError.fileAlreadyExists(destination.appendingCompatibility(path: names.joined(separator: "/")))
+            }
+
+            remoteItemsByNames[names] = item
         }
 
         // Compare and derive actions.
@@ -384,31 +379,39 @@ public final class Server: Sendable {
         // An item which cannot be deleted, such as a locked one, must not keep the others from arriving, so its error is thrown at the end.
 
         var deletionError: (any Error)?
+        var undeletedNames = [[String]]()
 
         if force {
-            let orphanedItems = localItemsByRelativePath
-                .filter { remoteItemsByRelativePath[$0.key]?.isDirectory != isDirectory(at: $0.value.resolvingSymlinksInPath()) }
-                .sorted { $0.key.components(separatedBy: "/").count > $1.key.components(separatedBy: "/").count }
+            let orphanedItems = localItems
+                .filter { remoteItemsByNames[$0.key]?.isDirectory != isDirectory(at: $0.value.resolvingSymlinksInPath()) }
+                .sorted { $0.key.count > $1.key.count }
 
-            for (_, url) in orphanedItems where fileManager.fileExists(atPath: url.compatibilityPath(percentEncoded: false)) {
+            for (names, url) in orphanedItems {
                 do {
                     try fileManager.removeItem(at: url)
+                } catch CocoaError.fileNoSuchFile {
+                    // The local item was already removed by somebody else.
                 } catch {
                     deletionError = deletionError ?? error
+                    undeletedNames.append(names)
                 }
             }
         }
 
+        // Nothing can arrive in the place of an item which could not be deleted.
+        let arrivingItems = remoteItems.filter { item in
+            let names = names(of: item, below: source)
+            return undeletedNames.contains { names.starts(with: $0) } == false
+        }
+
         // Create remote directories locally, shallowest first.
 
-        let remoteDirectories = remoteItems
+        let remoteDirectories = arrivingItems
             .filter(\.isDirectory)
-            .sorted { $0.path.components(separatedBy: "/").count < $1.path.components(separatedBy: "/").count }
+            .sorted { $0.path.pathNames.count < $1.path.pathNames.count }
 
         for directory in remoteDirectories {
-            let normalizedDirectoryPath = normalizeKey(directory.path)
-            let relativePath = normalizeKey(String(normalizedDirectoryPath.dropFirst(normalizedSource.count)))
-            let localURL = destination.appendingCompatibility(path: relativePath)
+            let localURL = destination.appendingCompatibility(path: names(of: directory, below: source).joined(separator: "/"))
 
             if fileManager.fileExists(atPath: localURL.compatibilityPath(percentEncoded: false)) == false {
                 try fileManager.createDirectory(at: localURL, withIntermediateDirectories: true)
@@ -417,13 +420,8 @@ public final class Server: Sendable {
 
         // Download new and changed files.
 
-        let remoteFiles = remoteItems.filter { $0.isDirectory == false }
-
-        for file in remoteFiles {
-            let normalizedFilePath = normalizeKey(file.path)
-            let relativePath = normalizeKey(String(normalizedFilePath.dropFirst(normalizedSource.count)))
-            let localURL = destination.appendingCompatibility(path: relativePath)
-
+        for file in arrivingItems where file.isDirectory == false {
+            let localURL = destination.appendingCompatibility(path: names(of: file, below: source).joined(separator: "/"))
             try await downloadFile(file.path, to: localURL, force: force, remoteItem: file)
         }
 
@@ -437,6 +435,9 @@ public final class Server: Sendable {
     ///
     private func downloadFile(_ source: String, to destination: URL, force: Bool, remoteItem: Item) async throws {
         logger.debug("Downloading file from \"\(source)\" to \"\(destination.compatibilityPath(percentEncoded: false))\" \(force ? "with" : "without") force...")
+
+        // A symbolic link stands for the file it leads to, whose date counts and which is replaced.
+        let destination = destination.resolvingSymlinksInPath()
 
         if force == false {
             // Check for the destination file to not exist before starting a potentially long running download.
@@ -492,6 +493,11 @@ public final class Server: Sendable {
             // Replacing keeps the existing file intact until the new content is completely in place, unlike deleting it first and moving the replacement afterwards.
             _ = try fileManager.replaceItemAt(destination, withItemAt: stagingLocation)
         } else {
+            // A symbolic link which leads to nothing still occupies the name, although nothing exists there for the file manager. Without force it was refused above.
+            if (try? fileManager.destinationOfSymbolicLink(atPath: destination.compatibilityPath(percentEncoded: false))) != nil {
+                try fileManager.removeItem(at: destination)
+            }
+
             try fileManager.moveItem(at: stagingLocation, to: destination)
         }
 
@@ -511,7 +517,7 @@ public final class Server: Sendable {
     ///
     /// Upload implementation specifically for files.
     ///
-    /// This is the counterpart of ``downloadFile(_:to:force:remoteItem:)``. It decides whether the remote state calls for an upload at all, and then whether the file is small enough for a single request or has to go through ``uploadFileChunked(_:to:size:chunkSize:modification:)``.
+    /// This is the counterpart of ``downloadFile(_:to:force:remoteItem:)``. It decides whether the remote state calls for an upload at all, and then whether the file is small enough for a single request or has to go through ``uploadFileChunked(_:to:force:size:chunkSize:modification:)``.
     ///
     private func uploadFile(_ source: URL, to remoteFilePath: String, force: Bool, chunkSize: Int) async throws {
         logger.debug("Uploading file from \"\(source.compatibilityPath(percentEncoded: false))\" to \"\(remoteFilePath)\" \(force ? "with" : "without") force...")
@@ -530,13 +536,15 @@ public final class Server: Sendable {
             remoteItem = nil
         }
 
+        let remoteAddress = webDAVAddress.appendingCompatibility(path: remoteFilePath)
+
         if let remoteItem {
-            if force == false {
-                throw RainmakerError.fileAlreadyExists(webDAVAddress.appendingCompatibility(path: remoteFilePath))
+            // A file never takes the place of a folder, because everything in the folder would be gone.
+            if force == false || remoteItem.isDirectory {
+                throw RainmakerError.fileAlreadyExists(remoteAddress)
             }
 
-            // Skip upload if the remote file is not older than the local file.
-            if let localModification, remoteItem.modification >= localModification {
+            if isCurrent(remoteItem, comparedTo: attributes) {
                 return
             }
         }
@@ -546,7 +554,7 @@ public final class Server: Sendable {
         let effectiveChunkSize = Self.effectiveChunkSize(for: size, requested: chunkSize)
 
         if size > effectiveChunkSize {
-            try await uploadFileChunked(source, to: remoteFilePath, size: size, chunkSize: effectiveChunkSize, modification: localModification)
+            try await uploadFileChunked(source, to: remoteFilePath, force: force, size: size, chunkSize: effectiveChunkSize, modification: localModification)
             return
         }
 
@@ -557,6 +565,11 @@ public final class Server: Sendable {
         // See ``Date/wholeSecondsSince1970`` for why a modification date is not always representable and is then omitted.
         if let modificationSeconds = localModification?.wholeSecondsSince1970 {
             request.setValue("\(modificationSeconds)", forHTTPHeaderField: "X-OC-Mtime")
+        }
+
+        // Somebody else may have put a file there since the check above, and the server is asked to refuse the upload then.
+        if force == false {
+            request.setValue("*", forHTTPHeaderField: "If-None-Match")
         }
 
         let (_, urlResponse) = try await session.upload(for: request, fromFile: source, delegate: nil)
@@ -570,9 +583,37 @@ public final class Server: Sendable {
             throw RainmakerError.notFound
         }
 
+        if response.status == .preconditionFailed, force == false {
+            throw RainmakerError.fileAlreadyExists(remoteAddress)
+        }
+
         guard response.status == .created || response.status == .noContent else {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
+    }
+
+    ///
+    /// Returns whether the server already holds the current version of a local file or a newer one, so that ``uploadFile(_:to:force:chunkSize:)`` has nothing to do.
+    ///
+    /// The server keeps modification dates in whole seconds, so the fraction of the local one does not count. A file changed twice within a second is only told apart by its size.
+    ///
+    /// - Parameters:
+    ///     - remoteItem: The item on the server.
+    ///     - attributes: The attributes of the local file as `FileManager` returns them.
+    ///
+    private func isCurrent(_ remoteItem: Item, comparedTo attributes: [FileAttributeKey: Any]) -> Bool {
+        guard remoteItem.isDirectory == false, let localModification = attributes[.modificationDate] as? Date else {
+            return false
+        }
+
+        let localSeconds = localModification.timeIntervalSince1970.rounded(.down)
+        let remoteSeconds = remoteItem.modification.timeIntervalSince1970
+
+        guard remoteSeconds == localSeconds else {
+            return remoteSeconds > localSeconds
+        }
+
+        return remoteItem.size == (attributes[.size] as? NSNumber)?.uint64Value
     }
 
     ///
@@ -583,10 +624,8 @@ public final class Server: Sendable {
     private func uploadDirectory(_ source: URL, to destination: String, force: Bool, chunkSize: Int) async throws {
         logger.debug("Uploading directory from \"\(source.compatibilityPath(percentEncoded: false))\" to \"\(destination)\" \(force ? "with" : "without") force...")
 
-        let normalizedDestination = normalizeKey(destination)
-
         // Ensure the remote destination directory exists, tolerating the case where it already does.
-        if normalizedDestination.isEmpty == false {
+        if destination.pathNames.isEmpty == false {
             do {
                 try await createDirectory(destination)
             } catch RainmakerError.fileAlreadyExists {
@@ -603,49 +642,56 @@ public final class Server: Sendable {
             }
         }
 
-        // Enumerate the remote state recursively for later orphan detection.
+        // Enumerate the remote state recursively to skip what is up to date and for later orphan detection.
         let remoteItems: [Item] = try await enumerate(at: destination, recursively: true)
+        let remoteItemsByNames = Dictionary(remoteItems.map { (names(of: $0, below: destination), $0) }) { first, _ in first }
 
         // Enumerate the local state recursively. This dictionary contains both files and directories which are classified individually below.
-        let localItemsByRelativePath = try enumerateLocalFiles(at: source)
-        let localDirectories = localItemsByRelativePath.filter { isDirectory(at: $0.value) }
-        // A symbolic link to a folder or to nothing has no content to send.
-        let localFiles = localItemsByRelativePath.filter { (try? $0.value.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+        let localItems = try enumerateLocalFiles(at: source)
+        let localDirectories = localItems.filter { isDirectory(at: $0.value) }
+        let localFiles = localItems.filter { (try? $0.value.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+        // What is neither, such as a symbolic link to a folder or to nothing, has no content to send. It is left out, so what the server holds in its place is none of the orphans below.
+        let omittedNames = localItems.keys.filter { localDirectories[$0] == nil && localFiles[$0] == nil }
 
-        // The key of the local counterpart of a remote item.
-        func key(of item: Item) -> String {
-            normalizeKey(String(normalizeKey(item.path).dropFirst(normalizedDestination.count)))
+        // The remote path of a local item.
+        func remotePath(of names: [String]) -> String {
+            "/" + (destination.pathNames + names).joined(separator: "/")
         }
 
         // Delete remote items which are of another kind locally. This comes first, because neither can a file take the place of a folder, nor a folder the one of a file.
         if force {
-            for item in remoteItems where (item.isDirectory ? localFiles : localDirectories)[key(of: item)] != nil {
+            for item in remoteItems where (item.isDirectory ? localFiles : localDirectories)[names(of: item, below: destination)] != nil {
                 try await delete(item.path)
             }
         }
 
-        // Create local directories on the remote, shallowest first so a parent always precedes its children.
-        for (relativePath, _) in localDirectories.sorted(by: { $0.key.components(separatedBy: "/").count < $1.key.components(separatedBy: "/").count }) {
-            let remotePath = normalizedDestination.isEmpty ? "/\(relativePath)" : "/\(normalizedDestination)/\(relativePath)"
-
+        // Create the missing directories on the remote, shallowest first so a parent always precedes its children.
+        for (names, _) in localDirectories.sorted(by: { $0.key.count < $1.key.count }) where remoteItemsByNames[names]?.isDirectory != true {
             do {
-                try await createDirectory(remotePath)
+                try await createDirectory(remotePath(of: names))
             } catch RainmakerError.fileAlreadyExists {
                 // The remote directory already exists which is acceptable.
             }
         }
 
         // Upload new and changed files.
-        for (relativePath, localURL) in localFiles {
-            let remotePath = normalizedDestination.isEmpty ? "/\(relativePath)" : "/\(normalizedDestination)/\(relativePath)"
-            try await uploadFile(localURL, to: remotePath, force: force, chunkSize: chunkSize)
+        for (names, localURL) in localFiles {
+            // The listing already tells most of the unchanged files, which saves a request for each of them.
+            if force, let remoteItem = remoteItemsByNames[names], try isCurrent(remoteItem, comparedTo: fileManager.attributesOfItem(atPath: localURL.resolvingSymlinksInPath().compatibilityPath(percentEncoded: false))) {
+                continue
+            }
+
+            try await uploadFile(localURL, to: remotePath(of: names), force: force, chunkSize: chunkSize)
         }
 
         // Delete remote items not present in the local state, deepest first so a directory is never removed before its still-pending child entries (deleting a directory removes its contents recursively, which would invalidate the paths captured for those children).
         if force {
             let orphanedItems = remoteItems
-                .filter { localItemsByRelativePath[key(of: $0)] == nil }
-                .sorted { $0.path.components(separatedBy: "/").count > $1.path.components(separatedBy: "/").count }
+                .filter { item in
+                    let names = names(of: item, below: destination)
+                    return localItems[names] == nil && omittedNames.contains { names.starts(with: $0) } == false
+                }
+                .sorted { $0.path.pathNames.count > $1.path.pathNames.count }
 
             for item in orphanedItems {
                 do {
@@ -685,7 +731,7 @@ public final class Server: Sendable {
     ///
     /// The file is checked for changes once every chunk has been read, because a file which changed underneath the transfer would be assembled from chunks of two different versions. Such a transfer is abandoned with ``RainmakerError/sourceChanged(_:)`` rather than finalized.
     ///
-    private func uploadFileChunked(_ source: URL, to remoteFilePath: String, size: Int64, chunkSize: Int64, modification: Date?) async throws {
+    private func uploadFileChunked(_ source: URL, to remoteFilePath: String, force: Bool, size: Int64, chunkSize: Int64, modification: Date?) async throws {
         let destination = webDAVAddress.appendingCompatibility(path: remoteFilePath)
         let transfer = uploadsAddress.appendingCompatibility(path: Self.uploadTransferName(for: remoteFilePath, size: size, modification: modification), directoryHint: .notDirectory)
         logger.debug("Uploading \(size) bytes in chunks of \(chunkSize) bytes via \"\(transfer.absoluteString)\"...")
@@ -722,7 +768,7 @@ public final class Server: Sendable {
                 throw RainmakerError.sourceChanged(source)
             }
 
-            try await finishUploadTransfer(transfer, destination: destination, totalSize: size, modification: modification)
+            try await finishUploadTransfer(transfer, destination: destination, force: force, totalSize: size, modification: modification)
         } catch {
             // The folder is removed on a best effort basis so that a failed transfer does not occupy the account's quota until the server expires it. A failure of the removal must not mask the error being reported.
             try? await deleteUploadTransfer(transfer)
@@ -819,10 +865,10 @@ public final class Server: Sendable {
     ///
     /// Make the server assemble the chunks of a transfer into the destination file, which also removes the transfer folder.
     ///
-    private func finishUploadTransfer(_ transfer: URL, destination: URL, totalSize: Int64, modification: Date?) async throws {
+    private func finishUploadTransfer(_ transfer: URL, destination: URL, force: Bool, totalSize: Int64, modification: Date?) async throws {
         var request = try makeWebDAVRequest(for: transfer.appendingCompatibility(path: ".file", directoryHint: .notDirectory), method: .move)
         request.setValue(destination.absoluteString, forHTTPHeaderField: "Destination")
-        request.setValue("T", forHTTPHeaderField: "Overwrite")
+        request.setValue(force ? "T" : "F", forHTTPHeaderField: "Overwrite")
         request.setValue(String(totalSize), forHTTPHeaderField: "OC-Total-Length")
 
         // Preserve the local modification date on the server for future change detection, exactly as the single request of a small file does.
@@ -841,9 +887,9 @@ public final class Server: Sendable {
             throw RainmakerError.notFound
         }
 
-        // The destination is occupied although overwriting was requested, which a locked file can cause.
+        // The destination is occupied, either because somebody else put a file there during the transfer or although overwriting was requested, which a locked file can cause.
         if response.status == .preconditionFailed {
-            throw RainmakerError.destinationExists(destination)
+            throw force ? RainmakerError.destinationExists(destination) : RainmakerError.fileAlreadyExists(destination)
         }
 
         // Assembling answers 201 Created for a new file or 204 No Content for an overwritten one.
@@ -1002,9 +1048,19 @@ extension Server: Serving {
     /// | File | Exists | Contains file with same name | `false` | Cancel with conflict error |
     /// | File | Exists | Contains file with same name | `true` | Skip if the local file is not older than the remote file, overwrite otherwise |
     /// | File | Changed | Contains file with same name | `true` | Overwrite local file |
+    /// | File | Exists | Contains directory with same name | any | Cancel with conflict error |
     /// | Directory | Exists | Empty | `false` | Download content of source directory to destination directory |
     /// | Directory | Exists | Not empty | `false` | Cancel with conflict error |
     /// | Directory | Exists | Not empty | `true` | Delete local items which are not present in the remote state or which are a file there and a folder here or the other way around, replace local files with the state of their remote counterparts, download locally missing files which exist in the remote state  |
+    /// | Directory | Contains names the local volume takes for the same one | any | any | Cancel with conflict error |
+    ///
+    /// A forced download of a directory deletes everything in the destination which the source does not contain, so the destination should hold nothing but the copy.
+    ///
+    /// A symbolic link in the destination stands for what it leads to: a file replaces the one the link leads to, and the content of a directory goes into the directory the link leads to, in which nothing is deleted.
+    /// With `force`, a link which leads to nothing makes way, and a link without a counterpart in the remote state is deleted, but never what it leads to.
+    ///
+    /// The server tells names apart which can be the same one for the local volume, such as `Photo.jpg` and `photo.jpg` for that of most Macs, where one file would silently replace the other.
+    /// A directory with such names is refused before anything is changed.
     ///
     /// - Parameters:
     ///     - source: The file or root directory to download.
@@ -1015,9 +1071,10 @@ extension Server: Serving {
     ///     - force: Whether the local state should be overwritten with the remote state or not. This is `false` by default.
     ///
     /// - Throws:
-    ///     - If a file is downloaded and an equally named file already exists in the destination directory.
-    ///     - If a directory is downloaded and the destination directory is not empty.
-    ///     - If a local item which is not present in the remote state cannot be deleted. The others have arrived by then.
+    ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a file is downloaded and an equally named file already exists in the destination directory while `force` is `false`, or an equally named directory in any case.
+    ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a directory is downloaded which contains names the local volume takes for the same one.
+    ///     - ``RainmakerError/directoryNotEmpty`` when a directory is downloaded into a non-empty directory while `force` is `false`.
+    ///     - The error of the file system when a local item which has to go cannot be deleted. Everything which does not need its place has arrived by then.
     ///     - If the calling task is cancelled.
     ///
     public func download(_ source: String, to destination: URL, force: Bool = false) async throws {
@@ -1026,9 +1083,16 @@ extension Server: Serving {
         let item = try await info(source)
 
         if item.isDirectory {
-            try await downloadDirectory(source, to: destination, force: force)
+            try await downloadDirectory(source, to: destination.resolvingSymlinksInPath(), force: force)
         } else {
-            let destinationFile = destination.appendingCompatibility(component: item.name)
+            // The name is that of the path rather than ``Item/name``, which only is what the server displays and could even lead out of the destination.
+            guard let name = item.path.pathNames.last else {
+                throw RainmakerError.notFound
+            }
+
+            // A file never takes the place of a folder, because everything in the folder would be gone.
+            let destinationFile = destination.appendingCompatibility(component: name)
+            try fileManager.assertNotDirectory(at: destinationFile)
             try await downloadFile(source, to: destinationFile, force: force, remoteItem: item)
         }
     }
@@ -1044,17 +1108,23 @@ extension Server: Serving {
     /// | - | - | - | - | - |
     /// | File | Exists | No equally named remote item | `false` | Upload into the destination directory |
     /// | File | Exists | Contains item with same name | `false` | Cancel with conflict error |
-    /// | File | Exists | Contains item with same name | `true` | Skip if the remote file is not older than the local file, overwrite otherwise |
-    /// | File | Changed | Contains item with same name | `true` | Overwrite remote file |
+    /// | File | Exists | Contains file with same name | `true` | Skip if the remote file is unchanged or newer than the local file, overwrite otherwise |
+    /// | File | Changed | Contains file with same name | `true` | Overwrite remote file |
+    /// | File | Exists | Contains directory with same name | `true` | Cancel with conflict error |
     /// | File | Larger than `chunkSize` | any | any | As above, but sent in chunks the server assembles |
     /// | Directory | Exists | Empty or absent | `false` | Upload content of source directory into destination directory |
     /// | Directory | Exists | Not empty | `false` | Cancel with conflict error |
     /// | Directory | Exists | Not empty | `true` | Delete remote items which are not present in the local state or which are a file here and a folder there or the other way around, replace remote files with the state of their local counterparts, upload remotely missing files which exist in the local state |
     ///
+    /// A forced upload of a directory deletes everything in the destination which the source does not contain, so the destination should hold nothing but the copy.
+    /// Without `force`, nothing is overwritten or deleted, not even a file which somebody else adds to the destination while the upload is running.
+    ///
     /// The local modification date of an uploaded file is preserved on the server via the `X-OC-Mtime` header so that future synchronization runs can detect unchanged files.
+    /// The server keeps it in whole seconds, so a remote file counts as unchanged when it is from the same second as the local file and has the same size.
     /// The header is omitted for a modification date at or before the Unix epoch and for one which cannot be expressed as a whole number of seconds, in which case the server records the upload time instead.
     ///
-    /// A symbolic link is uploaded under its own name as the file it leads to. In a directory, links to other directories and broken ones are left out.
+    /// A symbolic link is uploaded under its own name as the file it leads to, and one given as the source may also lead to a directory.
+    /// In a directory, links to other directories and broken ones are left out, and what the server holds in their place stays there, also with `force`.
     ///
     /// A file larger than `chunkSize` is not sent in a single request but as a sequence of chunks the server assembles once the last one has arrived, which keeps uploads of large files within the request size and time limits of the server and any reverse proxy in front of it.
     /// The chunks are staged in a folder below ``uploadsAddress`` and sent one after another; a failure at any point removes that folder again, and the server discards a stale one by itself after a day.
@@ -1072,7 +1142,8 @@ extension Server: Serving {
     ///
     /// - Throws:
     ///     - ``RainmakerError/notFound`` when the local source does not exist.
-    ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a file is uploaded and an equally named remote item already exists while `force` is `false`.
+    ///     - ``RainmakerError/fileAlreadyExists(_:)`` when an equally named remote item already exists in the place of an uploaded file while `force` is `false`, even if it appeared only during the upload.
+    ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a single file is uploaded and an equally named remote directory exists, whatever `force` is.
     ///     - ``RainmakerError/directoryNotEmpty`` when a directory is uploaded into a non-empty remote directory while `force` is `false`.
     ///     - ``RainmakerError/sourceChanged(_:)`` when a file changed while it was being uploaded in chunks.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `507` when the account's quota is exhausted.
@@ -1088,10 +1159,9 @@ extension Server: Serving {
         }
 
         if isDirectory.boolValue {
-            try await uploadDirectory(source, to: destination, force: force, chunkSize: chunkSize)
+            try await uploadDirectory(source.resolvingSymlinksInPath(), to: destination, force: force, chunkSize: chunkSize)
         } else {
-            let folder = normalizeKey(destination)
-            let remoteFilePath = folder.isEmpty ? "/\(source.lastPathComponent)" : "/\(folder)/\(source.lastPathComponent)"
+            let remoteFilePath = "/" + (destination.pathNames + [source.lastPathComponent]).joined(separator: "/")
             try await uploadFile(source, to: remoteFilePath, force: force, chunkSize: chunkSize)
         }
     }

@@ -51,7 +51,8 @@ extension URL {
             return appending(path: path, directoryHint: directoryHint.native)
         } else {
             // `appending(path:)` interprets its argument as relative and therefore drops a single leading slash, whereas `appendingPathComponent(_:)` would keep it.
-            let relativePath = path.hasPrefix("/") ? String(path.dropFirst()) : String(path)
+            // The slash is taken from the scalars, because it makes one character with a combining mark a name may start with.
+            let relativePath = path.unicodeScalars.first == "/" ? String(String.UnicodeScalarView(path.unicodeScalars.dropFirst())) : String(path)
 
             switch directoryHint {
                 case .isDirectory:

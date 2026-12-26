@@ -35,6 +35,7 @@ let package = Package(
             "Rainmaker",
             "RainmakerTestServerTags",
         ]),
+        .testTarget(name: "RainmakerCLITests", dependencies: [.product(name: "ArgumentParser", package: "swift-argument-parser"), "RainmakerCLI"]),
         .testTarget(name: "RainmakerTests", dependencies: ["Rainmaker", "RainmakerTestServerTags"], resources: [.copy("Responses")]),
     ]
 )
