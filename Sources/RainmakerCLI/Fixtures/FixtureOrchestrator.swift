@@ -28,6 +28,7 @@
         /// `ConversationsTests` and `ConversationMutationTests` record although the Talk app they need is not part of a Nextcloud installation either, because Talk keeps its conversations outside the account's files and mounts nothing into them, so neither `ListingTests` nor the baseline reset notices it. The file `ConversationMutationTests` sends on Talk 24 does land in the account's files, in a folder below `Talk` which the next baseline reset removes together with the share of that folder. See ``installedApps``.
         ///
         static let recordableSuites: Set<String> = [
+            "AssistantTests",
             "CapabilitiesTests",
             "ConversationMutationTests",
             "ConversationsTests",
@@ -68,6 +69,13 @@
         /// They are declared through ``NextcloudConfiguration/enabledApps``, so ``NextcloudContainerManager/deploy(configuration:)`` installs and enables them before returning, under the app store allowance of ``NextcloudContainerManager/defaultAppInstallationTimeout``. Everything after deployment can therefore assume both apps are already answering, which each of them is nevertheless probed for.
         ///
         static let installedApps = [notesApp, talkApp]
+
+        ///
+        /// The identifier of the Assistant app, which `AssistantTests` cannot record anything without.
+        ///
+        /// It is installed only where ``ServerVersion/recordsAssistant`` says so rather than being part of ``installedApps``, because an answer also needs what ``prepareAssistant(version:in:)`` sets up.
+        ///
+        static let assistantApp = "assistant"
 
         ///
         /// How long to keep retrying a readiness probe before giving up.
@@ -141,7 +149,8 @@
         ///
         private func record(version: String, tests: [String]) async throws {
             log("Deploying nextcloud:\(version)…")
-            let container = try await NextcloudContainerManager.deploy(configuration: NextcloudConfiguration(tag: version, disabledApps: Self.disabledApps, enabledApps: Self.installedApps))
+            let recordsAssistant = ServerVersion(rawValue: version)?.recordsAssistant == true
+            let container = try await NextcloudContainerManager.deploy(configuration: NextcloudConfiguration(tag: version, disabledApps: Self.disabledApps, enabledApps: Self.installedApps + (recordsAssistant ? [Self.assistantApp] : [])))
             log("Container ready at http://localhost:\(container.port) (id \(container.id.prefix(12))).")
 
             do {
@@ -153,6 +162,11 @@
 
                 // The Talk app is probed the same way, because its own endpoint is what the conversation fixtures depend on and it answers at its own pace.
                 _ = try await waitUntil("the \(Self.talkApp) app") { try await server.conversations() }
+
+                if recordsAssistant {
+                    log("Installing AI providers with canned answers…")
+                    try await prepareAssistant(version: version, in: container)
+                }
 
                 let notesFolder = try await resolveNotesFolder(on: server)
                 log("The \(Self.notesApp) app stores notes in \"\(notesFolder)\".")
@@ -172,7 +186,7 @@
                     }
 
                     log("Recording \(version) → \(test)…")
-                    let status = try runSwift(["test", "--no-parallel", "--filter", "\(regexEscaped(test))\\("], environment: recordingEnvironment(version: version, port: container.port), streamingOutput: false)
+                    let status = try runSwift(["test", "--skip-build", "--no-parallel", "--filter", "\(regexEscaped(test))\\("], environment: recordingEnvironment(version: version, port: container.port), streamingOutput: false)
 
                     // A failing assertion during recording is surfaced but does not abort the run: the fixture was written before the assertion and the discrepancy is informative.
                     if status != 0 {
@@ -199,9 +213,22 @@
         }
 
         ///
+        /// Give Nextcloud Assistant something to answer with: the AI providers of the server's app `testing`, whose answers are canned, and a worker which runs the tasks at once instead of with the next background job.
+        ///
+        /// Releases of the server leave that app out, so it comes from the source of the very same release, which makes recording depend on GitHub being reachable.
+        ///
+        private func prepareAssistant(version: String, in container: NextcloudContainer) async throws {
+            let download = "set -o pipefail; curl -fsSL https://codeload.github.com/nextcloud/server/tar.gz/refs/tags/v\(version) | tar -xz -C custom_apps --strip-components=2 server-\(version)/apps/testing"
+            try await NextcloudContainerManager.runExec(["bash", "-c", download], timeout: Self.readinessTimeout, inContainer: container.id)
+            try await NextcloudContainerManager.enableApp("testing", inContainer: container.id)
+            try await NextcloudContainerManager.runExec(["php", "occ", "taskprocessing:worker"], waitsForExit: false, inContainer: container.id)
+        }
+
+        ///
         /// Enumerate the recordable test identifiers via `swift test list`, filtered to the network suites and any `--filter` substring.
         ///
         /// Identifiers are returned in the `Suite/method` form which is both a valid `--filter` argument and stable across server versions.
+        /// The listing builds the tests, which is why every recording runs them with `--skip-build`.
         ///
         private func recordableTests() throws -> [String] {
             let output = try captureSwift(["test", "list"])

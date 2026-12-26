@@ -6,6 +6,9 @@ import Foundation
 ///
 /// Where a ``ProcessingTask`` stands.
 ///
+/// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
+///
+@nonexhaustive
 public enum ProcessingTaskStatus: String, Codable, Hashable, Sendable {
     ///
     /// The task waits for a worker to pick it up, which on a server without a dedicated background job worker can take minutes.

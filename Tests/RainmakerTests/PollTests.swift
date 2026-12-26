@@ -10,7 +10,6 @@ import Testing
 /// Login flow related tests.
 ///
 /// The fixtures are hand-authored, because a successful poll needs a login flow a user completed in a browser.
-/// ``Server/poll(_:)`` is covered by ``pollingPending(_:)`` and ``pollingResult(_:)``, while ``pollingFailure(_:)`` and ``pollingSuccess(_:)`` keep covering the unchanged behaviour of the deprecated ``Server/poll(_:token:)``, which they call through ``Serving`` so that its deprecation does not warn.
 /// The statuses are covered with ``MockRequesting`` in ``LoginRequestTests``.
 ///
 @Suite("Polling") struct PollTests: ServerTesting {
@@ -31,24 +30,6 @@ import Testing
     ///
     var flow: LoginFlow {
         LoginFlow(endpoint: endpoint, entry: serverAddress.appendingCompatibility(path: "index.php/login/v2/flow/some-login-token", directoryHint: .notDirectory), token: token)
-    }
-
-    @Test("Polling Failure", arguments: ServerVersion.allCases)
-    func pollingFailure(_ serverVersion: ServerVersion) async throws {
-        let server = try makeServer(serverVersion: serverVersion)
-
-        await #expect(throws: RainmakerError.responseDecodingFailed(reason: "The server returned no login flow result on polling.")) {
-            _ = try await server.poll(endpoint, token: token)
-        }
-    }
-
-    @Test("Polling Success", arguments: ServerVersion.allCases)
-    func pollingSuccess(_ serverVersion: ServerVersion) async throws {
-        let server = try makeServer(serverVersion: serverVersion)
-
-        await #expect(throws: Never.self) {
-            _ = try await server.poll(endpoint, token: token)
-        }
     }
 
     @Test("Polling A Pending Flow Returns Nil", arguments: ServerVersion.allCases)

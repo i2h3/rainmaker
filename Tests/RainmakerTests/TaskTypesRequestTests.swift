@@ -57,6 +57,12 @@ import Testing
         #expect(chat.inputShape.count == 3)
     }
 
+    @Test("No task types at all are an empty list")
+    func noTypes() async throws {
+        let session = MockRequesting(string: #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"types":[]}}}"#)
+        #expect(try await makeServer(session: session).taskTypes().isEmpty)
+    }
+
     @Test("Requires credentials")
     func credentials() async {
         await #expect(throws: RainmakerError.credentialsRequired) {

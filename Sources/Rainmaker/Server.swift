@@ -179,6 +179,17 @@ public final class Server: Sendable {
     }
 
     ///
+    /// Decode the JSON body of a response, describing what was expected in the ``RainmakerError/responseDecodingFailed(reason:)`` thrown when something else came, such as the page of a server which is not Nextcloud.
+    ///
+    func decodePayload<Payload: Decodable>(_: Payload.Type, from data: Data, describing expectation: String) throws -> Payload {
+        do {
+            return try jsonDecoder.decode(Payload.self, from: data)
+        } catch {
+            throw RainmakerError.responseDecodingFailed(reason: "The server did not answer with \(expectation): \(error)")
+        }
+    }
+
+    ///
     /// Map the status of a response to one of the Talk app's chat endpoints onto ``RainmakerError``, which is what ``sendMessage(_:toConversation:)`` and ``sendFile(_:toConversation:caption:)`` share.
     ///
     /// The chat endpoints answer `403` for a conversation the account may not write to, `404` for one it cannot reach as well as for a route the installed release does not offer, and `507` when the account's quota is exhausted, while every other status than the expected one surfaces as such.
@@ -1521,6 +1532,8 @@ extension Server: Serving {
     ///
     /// - Returns: A ``CapabilitySet`` exposing the server ``Version`` and the advertised capabilities, queryable via ``CapabilitySet/get(_:)``.
     ///
+    /// - Throws: ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal, or any error that might occur during retrieval.
+    ///
     public func capabilities() async throws -> CapabilitySet {
         logger.debug("Fetching server capabilities...")
 
@@ -1540,7 +1553,7 @@ extension Server: Serving {
         }
 
         // Decode the parts of the OCS envelope with a known, stable shape: the status and the version.
-        let envelope = try jsonDecoder.decode(CapabilitiesResponse.self, from: data)
+        let envelope = try decodePayload(CapabilitiesResponse.self, from: data, describing: "its capabilities")
 
         guard envelope.ocs.meta.status == "ok" else {
             throw RainmakerError.responseDecodingFailed(reason: "OCS request failed (\(envelope.ocs.meta.statuscode)): \(envelope.ocs.meta.message ?? "No message.")")
@@ -1569,7 +1582,10 @@ extension Server: Serving {
     ///
     /// - Returns: The navigation items in the order returned by the server.
     ///
-    /// - Throws: ``RainmakerError/credentialsRequired`` when no credentials are set, or any error that might occur during retrieval.
+    /// - Throws:
+    ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal.
+    ///     - Any other error that might occur during retrieval.
     ///
     public func navigation() async throws -> [NavigationItem] {
         try requireCredentials()
@@ -1590,7 +1606,7 @@ extension Server: Serving {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
 
-        let envelope = try jsonDecoder.decode(NavigationResponse.self, from: data)
+        let envelope = try decodePayload(NavigationResponse.self, from: data, describing: "the apps navigation")
 
         guard envelope.ocs.meta.status == "ok" else {
             throw RainmakerError.responseDecodingFailed(reason: "OCS request failed (\(envelope.ocs.meta.statuscode)): \(envelope.ocs.meta.message ?? "No message.")")
@@ -1661,6 +1677,7 @@ extension Server: Serving {
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the notifications app is not available on the server.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal.
     ///     - Any other error that might occur during retrieval.
     ///
     public func notifications() async throws -> [NotificationItem] {
@@ -1683,7 +1700,7 @@ extension Server: Serving {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
 
-        let envelope = try jsonDecoder.decode(NotificationsResponse.self, from: data)
+        let envelope = try decodePayload(NotificationsResponse.self, from: data, describing: "a list of notifications")
 
         guard envelope.ocs.meta.status == "ok" else {
             throw RainmakerError.responseDecodingFailed(reason: "OCS request failed (\(envelope.ocs.meta.statuscode)): \(envelope.ocs.meta.message ?? "No message.")")
@@ -1709,6 +1726,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the Talk app is not available on the server.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal.
     ///     - Any other error that might occur during retrieval.
     ///
     public func conversations() async throws -> [Conversation] {
@@ -1731,7 +1749,7 @@ extension Server: Serving {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
 
-        let envelope = try jsonDecoder.decode(ConversationsResponse.self, from: data)
+        let envelope = try decodePayload(ConversationsResponse.self, from: data, describing: "a list of conversations")
 
         guard envelope.ocs.meta.status == "ok" else {
             throw RainmakerError.responseDecodingFailed(reason: "OCS request failed (\(envelope.ocs.meta.statuscode)): \(envelope.ocs.meta.message ?? "No message.")")
@@ -2176,6 +2194,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the collectives app is not available on the server.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `403` when the app is installed but not permitted for this user.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal.
     ///     - Any other error that might occur during retrieval.
     ///
     public func collectives() async throws -> [Collective] {
@@ -2198,7 +2217,7 @@ extension Server: Serving {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
 
-        let envelope = try jsonDecoder.decode(CollectivesResponse.self, from: data)
+        let envelope = try decodePayload(CollectivesResponse.self, from: data, describing: "a list of collectives")
 
         guard envelope.ocs.meta.status == "ok" else {
             throw RainmakerError.responseDecodingFailed(reason: "OCS request failed (\(envelope.ocs.meta.statuscode)): \(envelope.ocs.meta.message ?? "No message.")")
@@ -2225,6 +2244,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when no such collective exists, it is not accessible to the authenticated user, or the collectives app is not available on the server. The server answers `404` in all of those cases, so they are deliberately not told apart.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal.
     ///     - Any other error that might occur during retrieval.
     ///
     public func pages(inCollective collectiveId: Int) async throws -> [CollectivePage] {
@@ -2247,7 +2267,7 @@ extension Server: Serving {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
 
-        let envelope = try jsonDecoder.decode(PagesResponse.self, from: data)
+        let envelope = try decodePayload(PagesResponse.self, from: data, describing: "a list of pages")
 
         guard envelope.ocs.meta.status == "ok" else {
             throw RainmakerError.responseDecodingFailed(reason: "OCS request failed (\(envelope.ocs.meta.statuscode)): \(envelope.ocs.meta.message ?? "No message.")")
@@ -2279,6 +2299,7 @@ extension Server: Serving {
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the activity app is not available on the server or the requested filter does not exist.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal.
     ///     - Any other error that might occur during retrieval.
     ///
     public func activities(filter: String = ActivityFilter.all, since: Int = 0, limit: Int = 50, sort: ActivitySort = .newestFirst, previews: Bool = false, objectType: String? = nil, objectId: String? = nil) async throws -> ActivityPage {
@@ -2333,7 +2354,7 @@ extension Server: Serving {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
 
-        let envelope = try jsonDecoder.decode(ActivityResponse.self, from: data)
+        let envelope = try decodePayload(ActivityResponse.self, from: data, describing: "a list of activities")
 
         guard envelope.ocs.meta.status == "ok" else {
             throw RainmakerError.responseDecodingFailed(reason: "OCS request failed (\(envelope.ocs.meta.statuscode)): \(envelope.ocs.meta.message ?? "No message.")")
@@ -2354,6 +2375,7 @@ extension Server: Serving {
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the activity app is not available on the server.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal.
     ///     - Any other error that might occur during retrieval.
     ///
     public func activityFilters() async throws -> [ActivityFilter] {
@@ -2376,7 +2398,7 @@ extension Server: Serving {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
 
-        let envelope = try jsonDecoder.decode(ActivityFiltersResponse.self, from: data)
+        let envelope = try decodePayload(ActivityFiltersResponse.self, from: data, describing: "a list of activity filters")
 
         guard envelope.ocs.meta.status == "ok" else {
             throw RainmakerError.responseDecodingFailed(reason: "OCS request failed (\(envelope.ocs.meta.statuscode)): \(envelope.ocs.meta.message ?? "No message.")")
@@ -2516,30 +2538,7 @@ extension Server: Serving {
     }
 
     ///
-    /// Poll the status of a login flow.
-    ///
-    /// Unlike ``poll(_:)``, this throws ``RainmakerError/responseDecodingFailed(reason:)`` while the flow is pending, which a caller cannot tell from a real failure, and it ignores the status of the response.
-    /// It is kept unchanged for existing callers.
-    ///
-    /// - Parameters:
-    ///     - endpoint: The URL to poll on.
-    ///     - token: The unique token of the login flow to check the status of.
-    ///
-    @available(*, deprecated, renamed: "poll(_:)", message: "Use poll(_:) with the LoginFlow, which returns nil while the flow is pending instead of throwing.")
-    public func poll(_ endpoint: URL, token: String) async throws -> LoginResult {
-        let (data, _) = try await send(token: token, to: endpoint)
-        let stringRepresentation = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard stringRepresentation != "[]" else {
-            throw RainmakerError.responseDecodingFailed(reason: "The server returned no login flow result on polling.")
-        }
-
-        let dataTransferObject = try jsonDecoder.decode(LoginResultResponse.self, from: data)
-        return LoginResult(name: dataTransferObject.loginName, password: dataTransferObject.appPassword, server: dataTransferObject.server)
-    }
-
-    ///
-    /// Send a request whose body carries only a token, shared by ``poll(_:)``, its deprecated predecessor ``poll(_:token:)``, ``isWipeRequested()`` and ``confirmWipe()``.
+    /// Send a request whose body carries only a token, shared by ``poll(_:)``, ``isWipeRequested()`` and ``confirmWipe()``.
     ///
     /// The token is sent as a form field, percent-encoded like a query item through `URLComponents.setEncodedQueryItems(_:)`, because the server reads the body as `application/x-www-form-urlencoded`.
     /// The tokens the server hands out consist of letters and digits only, so the body is the same as before the encoding was added.

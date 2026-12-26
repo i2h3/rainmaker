@@ -9,7 +9,7 @@ import Foundation
 /// This is a built-in example of a ``Capability``.
 /// Use it as a template for your own capability types.
 ///
-/// ``url`` and ``background`` are kept as strings on purpose: depending on server configuration they may be empty or, in the case of ``background``, hold a color value rather than a link.
+/// ``url``, ``privacyUrl`` and ``background`` are kept as strings on purpose: depending on server configuration they may be empty or, in the case of ``background``, hold a color value rather than a link.
 ///
 public struct Theming: Capability {
     ///
@@ -31,6 +31,11 @@ public struct Theming: Capability {
     /// The URL the instance links to, e.g. `"https://nextcloud.com"`.
     ///
     public let url: String
+
+    ///
+    /// The address of the privacy policy of the instance, empty when the administrator set none, and `nil` before Nextcloud 34.
+    ///
+    public let privacyUrl: String?
 
     ///
     /// The slogan of the instance.
@@ -101,6 +106,7 @@ public struct Theming: Capability {
         case name
         case productName
         case url
+        case privacyUrl
         case slogan
         case color
         case colorText = "color-text"

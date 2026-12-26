@@ -178,9 +178,9 @@ protocol Serving: Sendable {
     func assistantReply(forTask taskId: Int, inSession sessionId: Int) async throws -> AssistantReply
 
     ///
-    /// List the actions Context Agent waits for the user to confirm in a chat session of Nextcloud Assistant.
+    /// Tell what a chat session of Nextcloud Assistant waits for: a running answer, or actions the user has to confirm.
     ///
-    func pendingAssistantActions(inSession sessionId: Int) async throws -> [AssistantAction]
+    func assistantSessionState(_ sessionId: Int) async throws -> AssistantSessionState
 
     ///
     /// Confirm or reject all actions Context Agent waits for in a chat session of Nextcloud Assistant.
@@ -416,11 +416,6 @@ protocol Serving: Sendable {
     /// Poll a login flow until the user grants it or the deadline elapses, returning the granted credentials.
     ///
     func awaitGrant(of flow: LoginFlow, interval: TimeInterval, deadline: TimeInterval) async throws -> LoginResult
-
-    ///
-    /// Poll the status of a login flow, throwing while it is pending, which is deprecated on ``Server`` in favour of ``poll(_:)`` and kept here undeprecated so that the tests of its unchanged behaviour compile without warnings.
-    ///
-    func poll(_ endpoint: URL, token: String) async throws -> LoginResult
 
     ///
     /// Exchange the one-time token this ``Server`` authenticates with for a permanent app password.

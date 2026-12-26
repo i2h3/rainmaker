@@ -17,25 +17,29 @@ import Testing
 
         #expect(items.isEmpty == false)
 
+        // From Nextcloud 35 on, the server puts its own apps, Talk among them, into an order of its own, which "files" leads.
+        let ordersItsOwnApps = serverVersion == .v35_0_4
+
         // The "files" app is always advertised, so it makes for a stable assertion.
         let files = try #require(items.first { $0.id == "files" })
-        #expect(files.name == "Dateien")
+        // The server translates the name into the language of the Mac which recorded the fixture.
+        #expect(files.name.isEmpty == false)
         #expect(files.app == "files")
         #expect(files.href == "/apps/files/")
         #expect(files.icon == "/apps/files/img/app.svg")
         #expect(files.type == "link")
-        #expect(files.order == 0)
+        #expect(files.order == (ordersItsOwnApps ? -99 : 0))
         #expect(files.unread == 0)
         #expect(files.classes == "")
         #expect(files.isActive == false)
 
-        // The Talk app, which `FixtureOrchestrator` installs for `ConversationsTests`, registers itself ahead of everything else with a negative order and is therefore what the server reports as the default app. That is why the flag is asserted on the entry which actually carries it rather than on "files", which held it before Talk was part of the baseline.
-        #expect(files.isDefault == false)
+        // Before that, the Talk app, which `FixtureOrchestrator` installs for `ConversationsTests`, registers itself ahead of everything else with a negative order and is therefore what the server reports as the default app. That is why the flag is asserted on the entry which actually carries it.
+        #expect(files.isDefault == ordersItsOwnApps)
 
         let talk = try #require(items.first { $0.id == "spreed" })
         #expect(talk.app == "spreed")
-        #expect(talk.order == -5)
-        #expect(talk.isDefault)
+        #expect(talk.order == (ordersItsOwnApps ? -96 : -5))
+        #expect(talk.isDefault == (ordersItsOwnApps == false))
     }
 
     @Test("Unauthenticated Fetch", arguments: ServerVersion.allCases)

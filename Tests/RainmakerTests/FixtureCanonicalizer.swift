@@ -133,6 +133,10 @@ struct FixtureCanonicalizer {
             replacements += Self.talkReplacements
         }
 
+        if path.contains("/apps/assistant/") {
+            replacements += Self.assistantReplacements
+        }
+
         if path.contains("/cloud/user") {
             replacements += Self.userReplacements
         }
@@ -198,6 +202,15 @@ struct FixtureCanonicalizer {
         ("\"lastActivity\"[ ]*:[ ]*[0-9]+", "\"lastActivity\": 1700000000"),
         ("\"timestamp\"[ ]*:[ ]*[0-9]+", "\"timestamp\": 1700000000"),
         ("\"avatarVersion\"[ ]*:[ ]*\"[^\"]*\"", "\"avatarVersion\": \"00000000\""),
+    ]
+
+    ///
+    /// Replacements applied only to the bodies of Assistant's API, whose sessions and messages carry the moment they were created at.
+    ///
+    /// Their identifiers are kept, because ``AssistantTests`` takes them from one response to find them in another.
+    ///
+    private static let assistantReplacements: [(pattern: String, replacement: String)] = [
+        ("\"timestamp\"[ ]*:[ ]*[0-9]+", "\"timestamp\": 1700000000"),
     ]
 
     ///

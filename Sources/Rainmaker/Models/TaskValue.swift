@@ -8,6 +8,9 @@ import Foundation
 ///
 /// Text slots hold strings, number slots and file slots hold numbers, a file being given by its identifier, and list slots hold arrays of those.
 ///
+/// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
+///
+@nonexhaustive
 public enum TaskValue: Codable, Hashable, Sendable {
     ///
     /// A text, such as the prompt of a chat or the transcript of a recording.

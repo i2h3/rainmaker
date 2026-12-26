@@ -35,7 +35,22 @@ struct AssistantGenerationResponse: Decodable {
     }
 
     ///
-    /// The part of a completed answer, or of the state of a session, which names the actions waiting for the user's confirmation.
+    /// The part of the state of a session which tells what it waits for.
+    ///
+    struct SessionState: Decodable {
+        ///
+        /// The identifier of the task generating an answer to typed text, or `nil` when none runs.
+        ///
+        let messageTaskId: Int?
+
+        ///
+        /// The actions waiting for the user's confirmation, or `nil` when none wait.
+        ///
+        let sessionAgencyPendingActions: [AssistantAction]?
+    }
+
+    ///
+    /// The part of a completed answer which names the actions waiting for the user's confirmation.
     ///
     struct PendingActions: Decodable {
         ///
