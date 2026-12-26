@@ -27,9 +27,9 @@ For further information, see [the documentation which is built from the source c
 `Server.download(_:to:force:)` and `Server.upload(_:to:force:chunkSize:)`, which the commands `download` and `upload` of `rainmaker-cli` call, copy a file or the content of a folder into a destination folder:
 
 - Without `force`, nothing is overwritten or deleted. A file which already exists and a folder which is not empty are refused.
-- With `force`, **everything in the destination which the source does not contain is deleted** when a folder is transferred, and older files are overwritten, while newer ones are kept. This is why the commands demand a `--destination` along with `--force`.
+- With `force`, **everything in the destination which the source does not contain is deleted** when a folder is transferred, and a file which changed is overwritten, unless the one in the destination is newer. This is why the commands demand a `--destination` along with `--force`.
 - A single file never takes the place of a folder of the same name, also with `force`.
-- A symbolic link stands for what it leads to. An upload of a folder leaves out links to other folders and to nothing, and keeps what the server has in their place.
+- A symbolic link stands for what it leads to. An upload of a folder leaves out links to other folders and to nothing, and keeps what the server has in their place. A download follows links and deletes nothing behind them.
 - A folder with names the local volume takes for the same one, such as `Photo.jpg` and `photo.jpg` on most Macs, is not downloaded.
 
 ## Testing

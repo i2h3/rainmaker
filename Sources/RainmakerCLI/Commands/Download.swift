@@ -29,7 +29,7 @@ struct Download: AsyncParsableCommand {
     ///
     /// Whether the local state should be replaced with the remote one, which requires a ``destination``.
     ///
-    @Flag(help: "Whether to replace the local state with the remote one. Overwrites older local files. When a folder is downloaded, everything else in the destination is deleted.")
+    @Flag(help: "Whether to replace the local state with the remote one. Overwrites local files which changed, unless they are newer. When a folder is downloaded, everything else in the destination is deleted.")
     var force: Bool = false
 
     ///

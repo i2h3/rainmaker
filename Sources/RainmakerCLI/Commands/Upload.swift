@@ -43,7 +43,7 @@ struct Upload: AsyncParsableCommand {
     ///
     /// Whether the remote state should be replaced with the local one, which requires a ``destination``.
     ///
-    @Flag(help: "Whether to replace the remote state with the local one. Overwrites older remote files. When a folder is uploaded, everything else in the destination is deleted.")
+    @Flag(help: "Whether to replace the remote state with the local one. Overwrites remote files which changed, unless they are newer. When a folder is uploaded, everything else in the destination is deleted.")
     var force: Bool = false
 
     ///
