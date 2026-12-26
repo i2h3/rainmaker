@@ -41,7 +41,9 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
     case enumeration(URL, String)
 
     ///
-    /// A file transfer was attempted but the destination already exists and was not requested to be overwritten.
+    /// A file transfer was attempted but the destination already exists and was not requested to be overwritten, or must not be overwritten in any case.
+    ///
+    /// The latter applies to a directory in the place of a file, and to names in a directory to download which the local volume takes for the same one, such as `Photo.jpg` and `photo.jpg`.
     ///
     case fileAlreadyExists(URL)
 

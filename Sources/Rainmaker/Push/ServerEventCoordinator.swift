@@ -70,7 +70,7 @@ struct ServerEventCoordinator {
     var pingInterval: TimeInterval = 30
 
     ///
-    /// How long a liveness ping may wait for its pong before the connection is considered dead and reconnected.
+    /// How long a WebSocket connection may wait for the answer to its credentials and for the pong of a liveness ping before it is considered dead and reconnected.
     ///
     var pongTimeout: TimeInterval = 10
 

@@ -146,9 +146,41 @@ import Testing
         #expect(chunks.map(\.count) == [Server.minimumChunkSize, Server.minimumChunkSize, 1])
         #expect(chunks.reduce(Data(), +) == file.content)
 
-        // Assembling carries the modification date the way a single request does, and asks the server to replace whatever the destination holds.
+        // Assembling carries the modification date the way a single request does, and asks the server not to replace anything.
         #expect(requests[5].value(forHTTPHeaderField: "X-OC-Mtime") == "1700000000")
-        #expect(requests[5].value(forHTTPHeaderField: "Overwrite") == "T")
+        #expect(requests[5].value(forHTTPHeaderField: "Overwrite") == "F")
+    }
+
+    @Test("A File Somebody Else Uploads During The Transfer Is Only Replaced With Force", arguments: [false, true])
+    func interveningFile(force: Bool) async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        // The server answers like Nextcloud when the destination exists by the time the chunks are assembled.
+        let session = MockRequesting { request in
+            if request.httpMethod == "MOVE" {
+                return (Data(), request.value(forHTTPHeaderField: "Overwrite") == "T" ? 204 : 412, nil)
+            }
+
+            return Self.defaultAnswer(for: request)
+        }
+
+        let server = makeServer(session: session)
+
+        if force {
+            try await server.upload(file.url, to: "/", force: true, chunkSize: Server.minimumChunkSize)
+            #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE"])
+        } else {
+            await #expect(throws: RainmakerError.fileAlreadyExists(server.webDAVAddress.appendingCompatibility(path: "/Large.bin"))) {
+                try await server.upload(file.url, to: "/", chunkSize: Server.minimumChunkSize)
+            }
+
+            // The chunks are removed again.
+            #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE", "DELETE"])
+        }
     }
 
     @Test("Small File Is Sent In One Request")

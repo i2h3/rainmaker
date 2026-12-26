@@ -22,6 +22,16 @@ For further information, see [the documentation which is built from the source c
 - For sending files into a Talk conversation, Talk 24 or newer with its folders per conversation enabled, which `Talk.storesAttachmentsPerConversation` tells.
 - For the Assistant features, the Assistant app, which the `Assistant` capability tells, and AI providers for the task types its features are built on, which `Server.taskTypes()` lists. They are verified against Nextcloud 35 with Assistant 4.3.0.
 
+## Transferring Files
+
+`Server.download(_:to:force:)` and `Server.upload(_:to:force:chunkSize:)`, which the commands `download` and `upload` of `rainmaker-cli` call, copy a file or the content of a folder into a destination folder:
+
+- Without `force`, nothing is overwritten or deleted. A file which already exists and a folder which is not empty are refused.
+- With `force`, **everything in the destination which the source does not contain is deleted** when a folder is transferred, and older files are overwritten, while newer ones are kept. This is why the commands demand a `--destination` along with `--force`.
+- A single file never takes the place of a folder of the same name, also with `force`.
+- A symbolic link stands for what it leads to. An upload of a folder leaves out links to other folders and to nothing, and keeps what the server has in their place.
+- A folder with names the local volume takes for the same one, such as `Photo.jpg` and `photo.jpg` on most Macs, is not downloaded.
+
 ## Testing
 
 The test suite uses static fixtures committed under `Tests/RainmakerTests/Responses/` and isolated request doubles, so `swift test` needs no server and runs on every platform.

@@ -71,6 +71,7 @@ struct PushNotificationsConnection {
     /// How long a liveness ping may wait for its pong before the connection is considered dead and closed, so ``ServerEventCoordinator`` reconnects.
     ///
     /// The framework is known to sometimes never report a ping's outcome at all, which without this limit would silently end liveness checking for the rest of the connection.
+    /// The server's answer to the credentials may take as long, because pings only start after it, so nothing else would end a connection to a server which accepts it and then stays silent.
     ///
     var pongTimeout: TimeInterval = 10
 
@@ -124,9 +125,22 @@ struct PushNotificationsConnection {
     }
 
     ///
-    /// Read frames until the server confirms authentication, throwing on rejection.
+    /// Read frames until the server confirms authentication, throwing on rejection or when it takes longer than ``pongTimeout``.
+    ///
+    /// The credentials are sent before this limit starts, because sending them waits for the connection to be established.
+    /// `URLSession` gives up on that by itself after a minute, while closing the channel meanwhile has been seen to leave the sending hanging for ever in an executable linked for an old system, such as the CLI.
     ///
     private func authenticate(on channel: any WebSocketChannel) async throws {
+        // Closing the channel is what ends the outstanding receive(), because it does not observe task cancellation.
+        let deadline = Task { [pongTimeout] in
+            try await Task.sleep(nanoseconds: UInt64(pongTimeout * 1_000_000_000))
+            channel.cancel()
+        }
+
+        defer {
+            deadline.cancel()
+        }
+
         while true {
             let frame = try await channel.receive()
 
