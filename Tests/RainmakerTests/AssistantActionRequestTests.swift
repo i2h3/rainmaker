@@ -72,20 +72,31 @@ import Testing
         #expect(message.content == "Done.")
     }
 
-    @Test("Lists the pending actions of a session")
+    @Test("The state of a session names the waiting actions")
     func pending() async throws {
         let mock = MockRequesting(string: #"{"messageTaskId":null,"titleTaskId":null,"sessionTitle":"Chat","is_remembered":false,"sessionAgencyPendingActions":[\#(action)]}"#)
-        let actions = try await makeServer(session: mock).pendingAssistantActions(inSession: 3)
+        let state = try await makeServer(session: mock).assistantSessionState(3)
         let request = try #require(mock.requests.first)
         #expect(request.url?.path == "/ocs/v2.php/apps/assistant/chat/check_session")
         #expect(try query(of: request) == ["sessionId": "3"])
-        #expect(actions.map(\.id) == ["k70U3EG8h"])
+        #expect(state.replyTaskId == nil)
+        #expect(state.pendingActions.map(\.id) == ["k70U3EG8h"])
     }
 
-    @Test("No pending actions is an empty list")
-    func noPending() async throws {
-        let mock = MockRequesting(string: #"{"messageTaskId":null,"titleTaskId":null,"sessionTitle":"Chat","is_remembered":false,"sessionAgencyPendingActions":null}"#)
-        #expect(try await makeServer(session: mock).pendingAssistantActions(inSession: 3).isEmpty)
+    @Test("The state of a session names the running answer")
+    func running() async throws {
+        let mock = MockRequesting(string: #"{"messageTaskId":42,"titleTaskId":43,"sessionTitle":"Chat","is_remembered":false,"sessionAgencyPendingActions":null}"#)
+        #expect(try await makeServer(session: mock).assistantSessionState(3) == AssistantSessionState(replyTaskId: 42))
+    }
+
+    @Test("Actions without an identifier keep theirs each time they are read")
+    func stableIdentifiers() async throws {
+        let mock = MockRequesting(string: #"{"messageTaskId":null,"titleTaskId":null,"sessionTitle":"Chat","is_remembered":false,"sessionAgencyPendingActions":[{"name":"delete_file","args":{"path":"/a"}},{"name":"delete_file","args":{"path":"/b"}}]}"#)
+        let server = makeServer(session: mock)
+        let first = try await server.assistantSessionState(3)
+        let second = try await server.assistantSessionState(3)
+        #expect(first == second)
+        #expect(Set(first.pendingActions.map(\.id)).count == 2)
     }
 
     @Test("Answering adds an empty message and asks for the next answer with the confirmation", arguments: [true, false])

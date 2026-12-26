@@ -76,9 +76,12 @@ enum ResponseParser {
 
         // MARK: size
 
-        guard let sizeString = prop.firstElement(forName: "oc:size")?.stringValue, let sizeValue = UInt64(sizeString) else {
+        guard let sizeString = prop.firstElement(forName: "oc:size")?.stringValue, let sizeValue = Int64(sizeString) else {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to get size for: \(href.absoluteString)")
         }
+
+        // The server reports a negative size for a directory it has not scanned yet.
+        let size = UInt64(exactly: sizeValue)
 
         // MARK: displayName
 
@@ -194,40 +197,7 @@ enum ResponseParser {
 
         // MARK: lock
 
-        let lockState = prop.firstElement(forName: "nc:lock")?.stringValue
-        let lockOwner = prop.firstElement(forName: "nc:lock-owner")?.stringValue
-        let lockOwnerDisplayName = prop.firstElement(forName: "nc:lock-owner-displayname")?.stringValue
-        let lockOwnerEditor = prop.firstElement(forName: "nc:lock-owner-editor")?.stringValue
-        let lockOwnerType = prop.firstElement(forName: "nc:lock-owner-type")?.stringValue
-        let lockTimeString = prop.firstElement(forName: "nc:lock-time")?.stringValue
-        let lockTimeOutString = prop.firstElement(forName: "nc:lock-timeout")?.stringValue
-
-        var lock: Lock?
-
-        if lockState == "1", let lockOwnerDisplayName, let lockOwner, let lockTimeString, let lockTime = Double(lockTimeString), let lockTimeOutString, let timeOut = Double(lockTimeOutString) {
-            let time = Date(timeIntervalSince1970: lockTime)
-            let timeOut = Date(timeIntervalSince1970: lockTime + timeOut)
-            let user = User(id: lockOwner, displayName: lockOwnerDisplayName)
-
-            switch lockOwnerType {
-                case "0":
-                    lock = .user(owner: user, time: time, timeOut: timeOut)
-                case "1":
-                    guard let lockOwnerEditor else {
-                        throw RainmakerError.responseDecodingFailed(reason: "Failed to get lock editor for: \(href.absoluteString)")
-                    }
-
-                    lock = .app(editor: lockOwnerEditor, owner: user, time: time, timeOut: timeOut)
-                case "2":
-                    guard let lockOwnerEditor else {
-                        throw RainmakerError.responseDecodingFailed(reason: "Failed to get lock editor for: \(href.absoluteString)")
-                    }
-
-                    lock = .token(editor: lockOwnerEditor, owner: user, time: time, timeOut: timeOut)
-                default:
-                    break
-            }
-        }
+        let lock = parseLock(from: prop)
 
         return Item(
             comments: comments,
@@ -250,9 +220,42 @@ enum ResponseParser {
             owner: owner,
             path: path,
             permissions: permissions,
-            size: sizeValue,
+            size: size,
             upload: upload
         )
+    }
+
+    ///
+    /// Read the lock of an item, or `nil` when it is not locked or when the server leaves out what this kind of lock consists of.
+    ///
+    /// The server names an owner for the locks of users and clients only, and an editor for the locks of apps only.
+    ///
+    private static func parseLock(from prop: Element) -> Lock? {
+        guard prop.firstElement(forName: "nc:lock")?.stringValue == "1" else {
+            return nil
+        }
+
+        guard let time = (prop.firstElement(forName: "nc:lock-time")?.stringValue).flatMap(TimeInterval.init) else {
+            return nil
+        }
+
+        // A lock without a lifetime or with one of zero or less never ends by itself.
+        let lifetime = (prop.firstElement(forName: "nc:lock-timeout")?.stringValue).flatMap(TimeInterval.init) ?? 0
+        let creation = Date(timeIntervalSince1970: time)
+        let timeOut = lifetime > 0 ? creation.addingTimeInterval(lifetime) : nil
+        let displayName = prop.firstElement(forName: "nc:lock-owner-displayname")?.stringValue
+        let owner = (prop.firstElement(forName: "nc:lock-owner")?.stringValue).map { User(id: $0, displayName: displayName ?? $0) }
+
+        switch prop.firstElement(forName: "nc:lock-owner-type")?.stringValue {
+            case "0":
+                return owner.map { .user(owner: $0, time: creation, timeOut: timeOut) }
+            case "1":
+                return (prop.firstElement(forName: "nc:lock-owner-editor")?.stringValue).map { .app(editor: $0, name: displayName, time: creation, timeOut: timeOut) }
+            case "2":
+                return owner.map { .token(owner: $0, time: creation, timeOut: timeOut) }
+            default:
+                return nil
+        }
     }
 
     private static func parseTrashItem(from response: Element, trashbinPathPrefix: String) throws -> TrashItem? {

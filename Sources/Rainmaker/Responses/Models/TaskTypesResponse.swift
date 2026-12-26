@@ -39,6 +39,26 @@ struct TaskTypesResponse: Decodable {
             /// The task types keyed by identifier, which the entries themselves do not repeat.
             ///
             let types: [String: Entry]
+
+            ///
+            /// The keys of the payload.
+            ///
+            private enum CodingKeys: String, CodingKey {
+                case types
+            }
+
+            ///
+            /// Decode the payload, reading the empty list the server, being written in PHP, sends instead of an object when there is no task type, which is the case without an AI provider and for an account which may not use any.
+            ///
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+
+                if let list = try? container.decode([Entry].self, forKey: .types), list.isEmpty {
+                    types = [:]
+                } else {
+                    types = try container.decode([String: Entry].self, forKey: .types)
+                }
+            }
         }
 
         ///

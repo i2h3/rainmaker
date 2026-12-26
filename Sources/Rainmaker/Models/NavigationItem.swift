@@ -41,9 +41,11 @@ public struct NavigationItem: Model, Hashable, Identifiable, Decodable {
     public let name: String
 
     ///
-    /// The identifier of the app providing this entry, e.g. `"files"`.
+    /// The identifier of the app providing this entry, e.g. `"files"`, or `nil` when the server does not name it.
     ///
-    public let app: String
+    /// The server leaves it out for an entry whose app did not state it and whose ``id`` is not the identifier of an enabled app, such as a link an administrator added.
+    ///
+    public let app: String?
 
     ///
     /// Whether this entry is currently active.
@@ -115,7 +117,7 @@ public struct NavigationItem: Model, Hashable, Identifiable, Decodable {
         try container.encode(icon, forKey: .icon)
         try container.encode(type, forKey: .type)
         try container.encode(name, forKey: .name)
-        try container.encode(app, forKey: .app)
+        try container.encodeIfPresent(app, forKey: .app)
         try container.encode(isActive, forKey: .isActive)
         try container.encode(unread, forKey: .unread)
         try container.encode(classes, forKey: .classes)

@@ -6,6 +6,9 @@ import Foundation
 ///
 /// Semantic errors specific to this library.
 ///
+/// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
+///
+@nonexhaustive
 public enum RainmakerError: Error, Equatable, CustomStringConvertible {
     ///
     /// A server app the intended action depends on is not available on the server, for example because it is not installed or disabled.

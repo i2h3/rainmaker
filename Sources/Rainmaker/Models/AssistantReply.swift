@@ -6,6 +6,9 @@ import Foundation
 ///
 /// The state of an answer Assistant was asked for with ``Server/requestAssistantReply(inSession:)``, as ``Server/assistantReply(forTask:inSession:)`` reports it.
 ///
+/// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
+///
+@nonexhaustive
 public enum AssistantReply: Hashable, Sendable {
     ///
     /// The answer is still being generated, or waits for a worker to pick its task up, which `slowPickup` says has not happened in the expected time. On a server without a dedicated background job worker that is the normal case.

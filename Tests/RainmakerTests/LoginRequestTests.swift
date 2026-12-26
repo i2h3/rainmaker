@@ -6,7 +6,7 @@ import Foundation
 import Testing
 
 ///
-/// About how ``Server/login()`` and ``Server/poll(_:)`` map the statuses and bodies a server answers with onto their results and ``RainmakerError``, and how the deprecated ``Server/poll(_:token:)`` keeps its behaviour.
+/// About how ``Server/login()`` and ``Server/poll(_:)`` map the statuses and bodies a server answers with onto their results and ``RainmakerError``.
 ///
 /// These tests deliberately do not use the fixture tree: a live Nextcloud server cannot be made to answer with an HTML page, a missing endpoint or a server error, and ``URLTestSession`` does not look at request bodies. The replayed counterparts are in ``LoginTests`` and ``PollTests``. A capturing ``MockRequesting`` is used instead.
 ///
@@ -176,30 +176,5 @@ import Testing
         }
 
         #expect(try await eventually { session.suspendedCount == 0 })
-    }
-
-    // MARK: - Deprecated Polling
-
-    @Test("Deprecated Polling Still Throws While Pending")
-    func deprecatedPollPending() async throws {
-        let session = MockRequesting(string: "[]", statusCode: 404)
-        let server: any Serving = makeServer(session: session)
-
-        await #expect(throws: RainmakerError.responseDecodingFailed(reason: "The server returned no login flow result on polling.")) {
-            _ = try await server.poll(flow.endpoint, token: flow.token)
-        }
-
-        let body = try #require(session.requests.first?.httpBody)
-
-        #expect(String(decoding: body, as: UTF8.self) == "token=pollToken123")
-    }
-
-    @Test("Deprecated Polling Still Returns The Result")
-    func deprecatedPollCompleted() async throws {
-        let session = MockRequesting(string: resultPayload)
-        let server: any Serving = makeServer(session: session)
-        let result = try await server.poll(flow.endpoint, token: flow.token)
-
-        #expect(result.name == "admin@example.com")
     }
 }

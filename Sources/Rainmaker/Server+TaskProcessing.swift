@@ -13,7 +13,7 @@ public extension Server {
     ///
     /// The names and descriptions are translated into the account's language.
     ///
-    /// - Returns: The task types, ordered by identifier.
+    /// - Returns: The task types, ordered by identifier, and empty when the server has no AI provider or the account may not use any.
     ///
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.

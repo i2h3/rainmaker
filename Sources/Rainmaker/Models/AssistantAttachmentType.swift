@@ -6,6 +6,9 @@ import Foundation
 ///
 /// What an ``AssistantAttachment`` holds.
 ///
+/// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
+///
+@nonexhaustive
 public enum AssistantAttachmentType: Codable, Hashable, Sendable {
     ///
     /// A recording: the voice message of the user, or the spoken answer of Assistant.

@@ -15,12 +15,12 @@ For further information, see [the documentation which is built from the source c
 
 ## Requirements
 
-- Swift 6.2 or newer.
+- Swift 6.2.3 or newer.
 - iOS 15, macOS 12, tvOS 15, visionOS 1 or watchOS 8 or newer.
-- A Nextcloud server. Every release is verified against the versions listed in `ServerVersion` in `Sources/RainmakerTestServerTags/`, currently Nextcloud 31, 32, 33 and 34.
+- A Nextcloud server. Every release is verified against the versions listed in `ServerVersion` in `Sources/RainmakerTestServerTags/`, currently Nextcloud 31, 32, 33, 34 and 35.
 - For the notes features, the notes app serving its API in version 1.4 or newer, which it does since release 4.12.3. Deleting attachments and keeping them in a folder per note require release 6.1.0 or newer.
 - For sending files into a Talk conversation, Talk 24 or newer with its folders per conversation enabled, which `Talk.storesAttachmentsPerConversation` tells.
-- For the Assistant features, the Assistant app, which the `Assistant` capability tells, and AI providers for the task types its features are built on, which `Server.taskTypes()` lists. They were verified by hand against Nextcloud 35 with Assistant 4.3.0; the test suite has no recorded fixtures for them yet.
+- For the Assistant features, the Assistant app, which the `Assistant` capability tells, and AI providers for the task types its features are built on, which `Server.taskTypes()` lists. They are verified against Nextcloud 35 with Assistant 4.3.0.
 
 ## Testing
 

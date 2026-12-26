@@ -96,7 +96,7 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
     public let isMountRoot: Bool
 
     ///
-    /// Whether this item is locked or not and in what way.
+    /// The lock on this item, or `nil` when it is not locked.
     ///
     public let lock: Lock?
 
@@ -131,11 +131,11 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
     public let permissions: Set<Permission>
 
     ///
-    /// The size of the item in bytes.
+    /// The size of the item in bytes, or `nil` for a directory whose size the server does not know yet, such as external storage nobody opened before.
     ///
     /// In case of a directory, this is the total size of all content.
     ///
-    public let size: UInt64
+    public let size: UInt64?
 
     ///
     /// Time of upload.
@@ -221,7 +221,7 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
         let joinedPermissions = permissions.map(\.description).sorted()
         try container.encode(joinedPermissions, forKey: .permissions)
 
-        try container.encode(size, forKey: .size)
+        try container.encodeIfPresent(size, forKey: .size)
         try container.encodeIfPresent(upload, forKey: .upload)
     }
 }

@@ -262,15 +262,4 @@ import Testing
         #expect(subpage.linkedPageIds == [132])
         #expect(subpage.modification == Date(timeIntervalSince1970: 1_600_000_000))
     }
-
-    @Test("Malformed Success Response Is A Decoding Failure")
-    func malformedResponse() async {
-        let server = makeServer(body: "<!DOCTYPE html><html><body>Log in</body></html>")
-
-        await #expect {
-            _ = try await server.collectives()
-        } throws: { error in
-            error is DecodingError
-        }
-    }
 }

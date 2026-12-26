@@ -37,9 +37,14 @@ while true {
         case let .failed(userFacingMessage):
             print(userFacingMessage ?? "No answer.")
             return
+        @unknown default:
+            return
     }
 }
 ```
+
+The answer goes on without the client.
+After a restart, ``Server/assistantSessionState(_:)`` finds the task of an answer to typed text again, but not the one of an answer to a voice message, so a client keeps the identifier of that one itself.
 
 A voice message is sent with empty content and its uploaded recording as an ``AssistantAttachmentType/audio`` ``AssistantAttachment``.
 The server transcribes it, answers and speaks the answer in a single task, then writes the transcript into the user's message and attaches the spoken answer to its own.
@@ -49,7 +54,8 @@ The server transcribes it, answers and speaks the answer in a single task, then 
 With Context Agent installed, Assistant can act on the user's behalf, for example by sending a message in Talk.
 It performs harmless actions right away, but stops at anything that reaches other people, takes something away or cannot be taken back, and ``Server/assistantReply(forTask:inSession:)`` then reports ``AssistantReply/needsConfirmation(_:actions:)`` with the ``AssistantAction`` values waiting.
 ``Server/answerAssistantActions(confirming:inSession:)`` confirms or rejects them, and its answer can ask for the next confirmation.
-``Server/pendingAssistantActions(inSession:)`` finds waiting actions again, for example after a restart.
+The confirmation names no action, so it applies to whatever waits at that moment.
+Ask ``Server/assistantSessionState(_:)`` right before it, to confirm only what the user saw.
 
 ### Files
 
@@ -66,15 +72,16 @@ A file is attached by uploading it first with ``Server/uploadAssistantFile(_:fil
 - ``Server/deleteAssistantMessage(_:inSession:)``
 - ``Server/requestAssistantReply(inSession:)``
 - ``Server/assistantReply(forTask:inSession:)``
+- ``Server/assistantSessionState(_:)``
 - ``AssistantMessage``
 - ``AssistantRole``
 - ``AssistantAttachment``
 - ``AssistantAttachmentType``
 - ``AssistantReply``
+- ``AssistantSessionState``
 
 ### Confirming Actions
 
-- ``Server/pendingAssistantActions(inSession:)``
 - ``Server/answerAssistantActions(confirming:inSession:)``
 - ``AssistantAction``
 

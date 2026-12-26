@@ -6,6 +6,9 @@ import Foundation
 ///
 /// Who wrote an ``AssistantMessage``: the user or Assistant.
 ///
+/// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
+///
+@nonexhaustive
 public enum AssistantRole: Codable, Hashable, Sendable {
     ///
     /// The user, which the server calls `human`.

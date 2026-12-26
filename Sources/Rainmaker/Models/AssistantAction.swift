@@ -6,11 +6,11 @@ import Foundation
 ///
 /// An action Nextcloud Assistant wants to perform on the user's behalf and waits for the user to confirm, as Context Agent proposes it for anything that reaches beyond the user, takes something away or cannot be taken back.
 ///
-/// ``AssistantReply/needsConfirmation(_:actions:)`` and ``Server/pendingAssistantActions(inSession:)`` report these, and ``Server/answerAssistantActions(confirming:inSession:)`` confirms or rejects all actions of a session at once.
+/// ``AssistantReply/needsConfirmation(_:actions:)`` and ``AssistantSessionState/pendingActions`` report these, and ``Server/answerAssistantActions(confirming:inSession:)`` confirms or rejects all actions of a session at once.
 ///
 public struct AssistantAction: Model, Decodable, Hashable, Identifiable {
     ///
-    /// The identifier of the tool call behind the action.
+    /// The identifier of the tool call behind the action, or the position of the action and its name when the server sends none, so that an action keeps its identifier each time it is read.
     ///
     public let id: String
 
@@ -96,8 +96,8 @@ public struct AssistantAction: Model, Decodable, Hashable, Identifiable {
     ///
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
         name = try container.decode(String.self, forKey: .name)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? "\(decoder.codingPath.last?.intValue ?? 0) \(name)"
         icon = try container.decodeIfPresent(String.self, forKey: .icon)
         arguments = try container.decodeIfPresent([String: AssistantActionArgument].self, forKey: .arguments)?.mapValues(\.text) ?? [:]
         highlightedArguments = (try? container.decodeIfPresent([String].self, forKey: .highlightedArguments)) ?? []

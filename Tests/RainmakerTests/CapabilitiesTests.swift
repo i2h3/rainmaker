@@ -19,7 +19,7 @@ import Testing
     }
 
     ///
-    /// A minimal capability rooted in the authenticated-only `files` object.
+    /// A minimal capability rooted in the `files` object, which anonymous clients see only from Nextcloud 35 on.
     ///
     struct Files: Capability {
         static let key = "files"
@@ -39,6 +39,8 @@ import Testing
         #expect(theming.colorText == "#ffffff")
         #expect(theming.backgroundPlain == false)
         #expect(theming.backgroundDefault)
+        // The server sends the address from Nextcloud 34 on, empty while the administrator has set none.
+        #expect(theming.privacyUrl == (capabilities.version.major >= 34 ? "" : nil))
 
         #expect(try capabilities.get(NeverPresent.self) == nil)
         #expect(capabilities.contains(Files.self))
@@ -98,11 +100,11 @@ import Testing
         let server = try makeServer(user: nil, password: nil, serverVersion: serverVersion)
         let capabilities = try await server.capabilities()
 
-        // Theming is exposed to anonymous clients, the files capability (and therefore the trash bin support) is not, and neither are the notifications and activity capabilities.
+        // Theming is exposed to anonymous clients, the notifications and activity capabilities are not. The files capability is from Nextcloud 35 on, but only with the names it forbids and without the trash bin and the chunked upload.
         _ = try #require(try capabilities.get(Theming.self))
-        #expect(capabilities.contains(Files.self) == false)
-        #expect(try capabilities.get(Trashing.self) == nil)
-        #expect(try capabilities.get(ChunkedUpload.self) == nil)
+        #expect(capabilities.contains(Files.self) == (capabilities.version.major >= 35))
+        #expect(try capabilities.get(Trashing.self)?.undelete == nil)
+        #expect(try capabilities.get(ChunkedUpload.self)?.isSupported == nil)
         #expect(try capabilities.get(Notifications.self) == nil)
         #expect(capabilities.contains(Notifications.self) == false)
         #expect(try capabilities.get(Activity.self) == nil)
