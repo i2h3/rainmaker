@@ -58,6 +58,31 @@ import Testing
         #expect(try await item(in: listing(name: name)).name == name)
     }
 
+    @Test("An item tells the number of its file, also when it is encoded")
+    func fileId() async throws {
+        let notes = try await item(in: listing(name: "Notes.md"))
+        #expect(notes.fileId == 1)
+        #expect(notes.id == "id-Notes.md")
+
+        let object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(notes)) as? [String: Any])
+        #expect(object["fileId"] as? Int == 1)
+    }
+
+    @Test("An item without a number of its file is refused", arguments: ["", "one"])
+    func invalidFileId(value: String) async {
+        let answer = multistatus([multistatusItem("/remote.php/dav/files/admin/Notes.md")]).replacingOccurrences(of: "<oc:fileid>1<", with: "<oc:fileid>\(value)<")
+
+        await #expect {
+            let _: [Item] = try await makeServer(session: MockRequesting(string: answer, statusCode: 207)).enumerate(at: "/", recursively: false)
+        } throws: { error in
+            guard case RainmakerError.responseDecodingFailed = error else {
+                return false
+            }
+
+            return true
+        }
+    }
+
     @Test("A permission this library does not know is left out")
     func unknownPermission() async throws {
         #expect(try await item(in: listing(name: "Notes.md", permissions: "RG?")).permissions == [.share, .read])

@@ -10,6 +10,9 @@ import Foundation
 ///
 /// The levels are those of the Teams app a collective is backed by, whose raw values are neither consecutive nor self-explanatory, which is why they are modelled as cases rather than surfaced as the plain number the server sends.
 ///
+/// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
+///
+@nonexhaustive
 public enum MembershipLevel: Model, Hashable, Decodable {
     ///
     /// No membership at all, equalling the raw representation as `0`.

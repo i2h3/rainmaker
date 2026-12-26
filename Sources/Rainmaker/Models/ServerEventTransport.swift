@@ -9,6 +9,9 @@ import Foundation
 /// Both transports deliver the same ``ServerEvent`` re-fetch hints, so the choice only affects how promptly they arrive and what the stream costs while it runs, not how a consumer handles them.
 /// The raw values are the names the command line utility's `watch --transport` option accepts.
 ///
+/// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
+///
+@nonexhaustive
 public enum ServerEventTransport: String, Sendable, Hashable, CaseIterable {
     ///
     /// Prefer the `notify_push` WebSocket when the server advertises it in its ``PushNotifications`` capability and the platform supports it, and poll otherwise.

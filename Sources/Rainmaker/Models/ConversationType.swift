@@ -10,6 +10,9 @@ import Foundation
 ///
 /// The kinds are those of the Talk app, whose raw values are neither consecutive nor self-explanatory, which is why they are modelled as cases rather than surfaced as the plain number the server sends.
 ///
+/// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
+///
+@nonexhaustive
 public enum ConversationType: Model, Hashable, Decodable {
     ///
     /// A conversation between the authenticated user and exactly one other person, equalling the raw representation as `1`.
