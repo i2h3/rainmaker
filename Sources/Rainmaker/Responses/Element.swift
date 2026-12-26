@@ -31,8 +31,10 @@ final class Element {
         elements(forName: name).first
     }
 
+    ///
+    /// The text of the element exactly as sent, because white space at either end can belong to the name of a file, or `nil` when there is none.
+    ///
     var stringValue: String? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        text.isEmpty ? nil : text
     }
 }

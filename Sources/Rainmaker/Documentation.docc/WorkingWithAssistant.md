@@ -8,7 +8,7 @@ Nextcloud Assistant is not part of a Nextcloud installation, and whether it is a
 Whether it can answer at all depends on the AI providers behind it, which ``Server/taskTypes()`` reveals, see <doc:DiscoveringServerFeatures>.
 
 Assistant's chat endpoints live below the OCS root but answer with plain JSON rather than within the OCS envelope.
-A route which does not exist, because the app is missing, is reported as ``RainmakerError/appUnavailable(app:)`` for `"assistant"`, and a session or message which does not exist as ``RainmakerError/notFound``.
+An app which is missing, or which the account may not use, is reported as ``RainmakerError/appUnavailable(app:)`` for `"assistant"`, and a session or message which does not exist as ``RainmakerError/notFound``.
 
 ### Sessions
 
@@ -33,6 +33,9 @@ while true {
             try await Task.sleep(for: .seconds(1))
         case let .completed(answer):
             print(answer.content)
+            return
+        case let .needsConfirmation(message, actions):
+            print(message.content, "Waiting for: \(actions.map(\.name))")
             return
         case let .failed(userFacingMessage):
             print(userFacingMessage ?? "No answer.")

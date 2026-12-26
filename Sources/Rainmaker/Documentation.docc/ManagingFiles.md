@@ -22,6 +22,8 @@ Whether the server offers one is advertised through the ``Trashing`` capability.
 
 - ``Server/download(_:to:force:)``
 - ``Server/upload(_:to:force:chunkSize:)``
+- ``Server/defaultChunkSize``
+- ``Server/minimumChunkSize``
 
 ### Reorganizing
 

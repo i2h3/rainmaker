@@ -32,11 +32,14 @@ enum ResponseParser {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to get href.")
         }
 
-        guard href.compatibilityPath().hasPrefix(webDAVPathPrefix) else {
+        // The path of the server's own address comes before the prefix.
+        let serverPath = href.compatibilityPath(percentEncoded: false)
+
+        guard let prefix = serverPath.range(of: webDAVPathPrefix) else {
             throw RainmakerError.responseDecodingFailed(reason: "href does not have expected prefix!")
         }
 
-        let path = String(href.compatibilityPath(percentEncoded: false).dropFirst(webDAVPathPrefix.count))
+        let path = String(serverPath[prefix.upperBound...])
 
         let propstats = response.elements(forName: "d:propstat")
 
@@ -60,9 +63,8 @@ enum ResponseParser {
 
         // MARK: modification
 
-        guard let lastModifiedString = prop.firstElement(forName: "d:getlastmodified")?.stringValue else {
-            throw RainmakerError.responseDecodingFailed(reason: "Failed to get last modified date for: \(href.absoluteString)")
-        }
+        // The server leaves the date out when it is zero, as it is for external storage nobody opened yet.
+        let lastModifiedString = prop.firstElement(forName: "d:getlastmodified")?.stringValue ?? "Thu, 01 Jan 1970 00:00:00 GMT"
 
         guard let modification = Date(httpDate: lastModifiedString) else {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to parse last modified date: \(lastModifiedString)")
@@ -125,11 +127,11 @@ enum ResponseParser {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to get permissions for: \(href.absoluteString)")
         }
 
-        let permissions = try Permission.parse(permissionsString)
+        let permissions = Permission.parse(permissionsString)
 
         // MARK: isEncrypted
 
-        let isEncrypted = prop.firstElement(forName: "oc:is-encrypted") != nil
+        let isEncrypted = prop.firstElement(forName: "nc:is-encrypted")?.stringValue == "1"
 
         // MARK: isFavorite
 
@@ -263,11 +265,14 @@ enum ResponseParser {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to get href.")
         }
 
-        guard href.compatibilityPath().hasPrefix(trashbinPathPrefix) else {
+        // The path of the server's own address comes before the prefix.
+        let serverPath = href.compatibilityPath(percentEncoded: false)
+
+        guard let prefix = serverPath.range(of: trashbinPathPrefix) else {
             throw RainmakerError.responseDecodingFailed(reason: "href does not have expected prefix!")
         }
 
-        let path = String(href.compatibilityPath(percentEncoded: false).dropFirst(trashbinPathPrefix.count))
+        let path = String(serverPath[prefix.upperBound...])
 
         // The trash bin root itself is part of the listing. It carries no trash metadata and is skipped.
         if path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty {

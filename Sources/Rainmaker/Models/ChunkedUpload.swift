@@ -10,7 +10,7 @@ import Foundation
 ///
 /// The limits are advisory: the server does not enforce them itself, but a reverse proxy in front of it commonly caps the size of a single request body, which is what ``maxSize`` accounts for. A chunk size passed to ``Server/upload(_:to:force:chunkSize:)`` should therefore not exceed it.
 ///
-/// The object is only advertised to authenticated clients; an anonymous capabilities request does not contain it.
+/// The limits are only advertised to authenticated clients; an anonymous capabilities request can contain the object, but without them.
 /// All fields are kept optional so that a server which omits one of them still decodes successfully.
 ///
 public struct ChunkedUpload: Capability {

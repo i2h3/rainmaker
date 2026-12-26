@@ -37,6 +37,21 @@ import Testing
     }
 
     ///
+    /// A mock which answers that the task of an answer succeeded, as many seconds ago as given, but that no message carries it.
+    ///
+    private func makeSession(secondsSinceSuccess seconds: TimeInterval) -> MockRequesting {
+        let end = Int(Date(timeIntervalSinceNow: -seconds).timeIntervalSince1970)
+
+        return MockRequesting { request in
+            if request.url?.path == "/ocs/v2.php/taskprocessing/task/17" {
+                return (Data(#"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"task":{"id":17,"type":"core:text2text:chat","status":"STATUS_SUCCESSFUL","appId":"assistant:chatty-llm","input":{},"output":{},"endedAt":\#(end)}}}}"#.utf8), 200, nil)
+            }
+
+            return (Data(#"{"task_status":3}"#.utf8), 417, nil)
+        }
+    }
+
+    ///
     /// The JSON body of `request` as a dictionary.
     ///
     private func jsonBody(of request: URLRequest) throws -> [String: Any] {
@@ -117,6 +132,19 @@ import Testing
         let reply = try await makeServer(session: mock).assistantReply(forTask: 17, inSession: 5)
         #expect(reply == .pending(slowPickup: false))
         #expect(try query(of: #require(mock.requests.first)) == ["taskId": "17", "sessionId": "5"])
+    }
+
+    @Test("An answer whose message was not stored yet is pending")
+    func unstoredAnswer() async throws {
+        let reply = try await makeServer(session: makeSession(secondsSinceSuccess: 120)).assistantReply(forTask: 17, inSession: 5)
+        #expect(reply == .pending(slowPickup: false))
+    }
+
+    @Test("An answer whose message does not exist any more is not found")
+    func lostAnswer() async {
+        await #expect(throws: RainmakerError.notFound) {
+            try await makeServer(session: makeSession(secondsSinceSuccess: 3600)).assistantReply(forTask: 17, inSession: 5)
+        }
     }
 
     @Test("A complete text answer")

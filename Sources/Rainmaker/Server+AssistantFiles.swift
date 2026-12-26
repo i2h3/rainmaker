@@ -19,7 +19,7 @@ public extension Server {
     ///
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
-    ///     - ``RainmakerError/appUnavailable(app:)`` when the Assistant app is not available on the server.
+    ///     - ``RainmakerError/appUnavailable(app:)`` when the Assistant app is not available on the server or when the account may not use it.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `400` when the server could not store the file.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when a success response does not describe the stored file.
     ///     - `CancellationError` when the calling task is cancelled while the body is staged.
@@ -89,6 +89,7 @@ public extension Server {
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the file is gone or not the user's, or when an attachment of Assistant has no task to download it through.
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a file is at `destination` and `force` is `false`.
+    ///     - ``RainmakerError/appUnavailable(app:)`` when the account may not use the Assistant app.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response.
     ///     - Any other error that might occur during the download or while moving the file into place.
     ///
@@ -108,9 +109,13 @@ public extension Server {
             path = "apps/assistant/api/v1/task/\(taskId)/output-file/\(attachment.fileId)/download"
         }
 
-        let response = try await download(makeOCSRequest(for: path, method: .get), to: destination, force: force)
+        do {
+            let response = try await download(makeOCSRequest(for: path, method: .get), to: destination, force: force)
 
-        return AssistantFile(location: destination, contentType: response.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream")
+            return AssistantFile(location: destination, contentType: response.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream")
+        } catch RainmakerError.unexpectedStatus(code: 412) {
+            throw RainmakerError.appUnavailable(app: "assistant")
+        }
     }
 
     ///
@@ -128,7 +133,7 @@ public extension Server {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to cast URLResponse to HTTPURLResponse.")
         }
 
-        if response.statusCode == 404 {
+        if response.statusCode == 404 || response.statusCode == 412 {
             throw RainmakerError.appUnavailable(app: "assistant")
         }
 

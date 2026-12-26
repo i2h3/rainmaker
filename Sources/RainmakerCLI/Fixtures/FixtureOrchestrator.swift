@@ -14,7 +14,7 @@
         ///
         /// The server versions recorded when none are given explicitly.
         ///
-        /// Derived from the shared ``ServerVersion`` so the list is never duplicated: adding a version is a single edit there. The tool process leaves `RAINMAKER_FIXTURE_VERSION` unset, so every supported version is returned.
+        /// Derived from the shared ``ServerVersion`` so the list is never duplicated: a version listed there is recorded as well. The tool process leaves `RAINMAKER_FIXTURE_VERSION` unset, so every supported version is returned.
         ///
         static var defaultVersions: [String] {
             ServerVersion.allCases.map(\.rawValue)

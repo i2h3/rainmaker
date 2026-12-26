@@ -18,7 +18,7 @@ struct AssistantGenerationResponse: Decodable {
     }
 
     ///
-    /// The `417` answer while the task is scheduled or running.
+    /// The `417` answer while the task is scheduled or running, or when it succeeded but no message carries its output.
     ///
     struct Pending: Decodable {
         ///
@@ -27,15 +27,23 @@ struct AssistantGenerationResponse: Decodable {
         let slowPickup: Bool?
 
         ///
+        /// Where the task stands, as the number the server keeps for it: `1` when it is scheduled, `2` when it is running and `3` when it succeeded.
+        ///
+        let taskStatus: Int?
+
+        ///
         /// The keys the server uses.
         ///
         private enum CodingKeys: String, CodingKey {
             case slowPickup = "slow_pickup"
+            case taskStatus = "task_status"
         }
     }
 
     ///
     /// The part of the state of a session which tells what it waits for.
+    ///
+    /// A completed answer names the waiting actions in the same way and is read through this as well.
     ///
     struct SessionState: Decodable {
         ///
@@ -45,16 +53,6 @@ struct AssistantGenerationResponse: Decodable {
 
         ///
         /// The actions waiting for the user's confirmation, or `nil` when none wait.
-        ///
-        let sessionAgencyPendingActions: [AssistantAction]?
-    }
-
-    ///
-    /// The part of a completed answer which names the actions waiting for the user's confirmation.
-    ///
-    struct PendingActions: Decodable {
-        ///
-        /// The actions, or `nil` when none wait.
         ///
         let sessionAgencyPendingActions: [AssistantAction]?
     }

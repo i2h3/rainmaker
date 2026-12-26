@@ -6,7 +6,7 @@ import Foundation
 ///
 /// The server's Nextcloud Assistant capability, advertised when the Assistant app is installed.
 ///
-/// Nextcloud Assistant is not part of a Nextcloud installation and has to be installed separately. When it is, the server advertises this object under the `assistant` key, which is what a client checks before it uses Assistant's chat: `try await capabilities().get(Assistant.self)?.isEnabled == true`.
+/// Nextcloud Assistant is not part of a Nextcloud installation and has to be installed separately. When it is, the server advertises this object under the `assistant` key, which is what a client checks before it uses Assistant's chat: `try await capabilities().get(Assistant.self)?.isAppVersion(atLeast: "4.3.0") == true`. An account which may not use the app sees this object as well, see ``isEnabled``.
 ///
 /// The app answering does not mean that Assistant can answer anything: that takes AI providers for the task types its features are built on, which only ``Server/taskTypes()`` tells.
 ///
@@ -22,7 +22,9 @@ public struct Assistant: Capability {
     public let version: String?
 
     ///
-    /// Whether the app is enabled, which is `false` when the server omits the flag.
+    /// Whether the account may use the app and Assistant's button is shown to it on the web, which is `false` when the server omits the flag.
+    ///
+    /// A value of `false` does not mean that the chat is unavailable, because it has two causes which cannot be told apart. The user or an administrator can have hidden the button, and the chat works nevertheless. Or the account may not use the app, and every request of the chat fails with ``RainmakerError/appUnavailable(app:)``. A call such as ``Server/assistantSessions()`` tells.
     ///
     public let isEnabled: Bool
 
