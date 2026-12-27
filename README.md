@@ -28,6 +28,7 @@ For further information, see [the documentation which is built from the source c
 
 - Without `force`, nothing is overwritten or deleted. A file which already exists and a folder which is not empty are refused.
 - With `force`, **everything in the destination which the source does not contain is deleted** when a folder is transferred, and a file which changed is overwritten, unless the one in the destination is newer. This is why the commands demand a `--destination` along with `--force`.
+- A forced upload overwrites a file on the server only in the version which is there when the upload of that file begins. When somebody else changes, deletes or adds the file after that, it stays as they left it and the upload ends with an error. Another upload compares both versions anew: it keeps the one on the server without an error when it is newer, and overwrites it otherwise.
 - A single file never takes the place of a folder of the same name, also with `force`.
 - A symbolic link stands for what it leads to. An upload of a folder leaves out links to other folders and to nothing, and keeps what the server has in their place. A download follows links in the destination and deletes nothing behind them. A destination which is a link itself stands for the folder it leads to, so with `force`, everything else in there is deleted.
 - A folder with names the local volume takes for the same one, such as `Photo.jpg` and `photo.jpg` on most Macs, is not downloaded.

@@ -89,7 +89,7 @@ import Testing
 
         let url = directory.appendingCompatibility(component: name)
         try content.write(to: url)
-        try FileManager.default.setAttributes([.modificationDate: modification], ofItemAtPath: url.compatibilityPath())
+        try FileManager.default.setAttributes([.modificationDate: modification], ofItemAtPath: url.compatibilityPath(percentEncoded: false))
 
         return TestFile(url: url, directory: directory, content: content)
     }
@@ -155,36 +155,64 @@ import Testing
         #expect(requests[0 ... 4].allSatisfy { $0.timeoutInterval == 60 })
     }
 
-    @Test("A File Somebody Else Uploads During The Transfer Is Only Replaced With Force", arguments: [false, true])
-    func interveningFile(force: Bool) async throws {
-        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+    @Test("A Transfer Never Undoes What Somebody Else Does To The Destination Meanwhile, Not Even With Force", arguments: [(false, false, 412), (false, true, 412), (true, true, 412), (true, true, 404)])
+    func changedDestination(exists: Bool, force: Bool, statusCode: Int) async throws {
+        let file = try makeFile(named: "Large (1).bin", size: Server.minimumChunkSize + 1)
 
         defer {
             try? FileManager.default.removeItem(at: file.directory)
         }
 
-        // The server answers like Nextcloud when the destination exists by the time the chunks are assembled.
+        // Nextcloud answers `412` when it holds another version by the time the chunks are assembled, and `404` when the one to replace is gone.
         let session = MockRequesting { request in
-            if request.httpMethod == "MOVE" {
-                return (Data(), request.value(forHTTPHeaderField: "Overwrite") == "T" ? 204 : 412, nil)
+            switch request.httpMethod {
+                case "PROPFIND" where exists:
+                    (Data(multistatus([multistatusItem("/remote.php/dav/files/admin/Large (1).bin", entityTag: "older")]).utf8), 207, nil)
+                case "MOVE":
+                    (Data(), statusCode, nil)
+                default:
+                    Self.defaultAnswer(for: request)
             }
-
-            return Self.defaultAnswer(for: request)
         }
 
         let server = makeServer(session: session)
+        let destination = server.webDAVAddress.appendingCompatibility(path: "/Large (1).bin")
 
-        if force {
-            try await server.upload(file.url, to: "/", force: true, chunkSize: Server.minimumChunkSize)
-            #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE"])
-        } else {
-            await #expect(throws: RainmakerError.fileAlreadyExists(server.webDAVAddress.appendingCompatibility(path: "/Large.bin"))) {
-                try await server.upload(file.url, to: "/", chunkSize: Server.minimumChunkSize)
-            }
-
-            // The chunks are removed again.
-            #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE", "DELETE"])
+        await #expect(throws: force ? RainmakerError.destinationChanged(destination) : .fileAlreadyExists(destination)) {
+            try await server.upload(file.url, to: "/", force: force, chunkSize: Server.minimumChunkSize)
         }
+
+        // The server may replace the version which was looked up and no other one, or nothing when there was none.
+        let move = try #require(session.requests.first { $0.httpMethod == "MOVE" })
+        #expect(move.value(forHTTPHeaderField: "Overwrite") == (exists ? "T" : "F"))
+        #expect(move.value(forHTTPHeaderField: "If") == (exists ? #"<http://localhost/remote.php/dav/files/admin/Large%20(1).bin> (["older"])"# : nil))
+    }
+
+    @Test("A Transfer Does Not Mind When The Same Version Arrives Meanwhile")
+    func arrivedDestination() async throws {
+        let size = Server.minimumChunkSize + 1
+        let file = try makeFile(named: "Large.bin", size: size)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        // The server completes an earlier upload of the file, which ended with a timeout, while this one sends the chunks again.
+        let lookups = Counter()
+        let session = MockRequesting { request in
+            switch request.httpMethod {
+                case "PROPFIND" where lookups.next() == 2:
+                    (Data(multistatus([multistatusItem("/remote.php/dav/files/admin/Large.bin", size: String(size))]).utf8), 207, nil)
+                case "MOVE":
+                    (Data(), 412, nil)
+                default:
+                    Self.defaultAnswer(for: request)
+            }
+        }
+
+        try await makeServer(session: session).upload(file.url, to: "/", force: true, chunkSize: Server.minimumChunkSize)
+
+        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE", "DELETE", "PROPFIND"])
     }
 
     @Test("Small File Is Sent In One Request")
@@ -341,7 +369,7 @@ import Testing
             case 409:
                 .notFound
             case 412:
-                .destinationExists(server.webDAVAddress.appendingCompatibility(path: "/Large.bin"))
+                .destinationChanged(server.webDAVAddress.appendingCompatibility(path: "/Large.bin"))
             default:
                 .unexpectedStatus(code: statusCode)
         }
@@ -352,12 +380,10 @@ import Testing
 
         // After the other statuses the server may still be reading the chunks, and would put a file in place which is cut off without them.
         let requests = session.requests
-        #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE"] + (removesChunks ? ["DELETE"] : []))
+        #expect(requests[..<5].map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE"])
 
         // It is the folder of the chunks which is removed, not the destination.
-        if removesChunks {
-            #expect(requests.last?.url == requests[1].url)
-        }
+        #expect(requests.filter { $0.httpMethod == "DELETE" }.map(\.url) == (removesChunks ? [requests[1].url] : []))
     }
 
     @Test("Chunks Are Left To The Server When It Does Not Answer Whether It Assembled Them", arguments: [URLError.Code.timedOut, .networkConnectionLost, .cancelled])

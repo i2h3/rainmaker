@@ -251,8 +251,8 @@ import Testing
         #expect(remote.paths == ["/Backup/", "/Backup/Report.pdf/", "/Backup/Report.pdf/Thesis.txt"])
     }
 
-    @Test("A file somebody else uploads after the check is only replaced with force", arguments: [false, true])
-    func interveningFile(force: Bool) async throws {
+    @Test("An upload never undoes what somebody else does on the server after the lookup, not even with force", arguments: [(nil, "theirs", false), (nil, "theirs", true), ("older", "theirs", true), ("older", nil, true)] as [(String?, String?, Bool)])
+    func interveningChange(textAtLookup: String?, textAtUpload: String?, force: Bool) async throws {
         let folder = try makeFolder(["Plan.txt": "local"])
 
         defer {
@@ -261,23 +261,79 @@ import Testing
 
         let remote = MemoryWebDAV(["/Backup/"])
 
+        if let textAtLookup {
+            remote.write(textAtLookup, to: "/Backup/Plan.txt")
+        }
+
         remote.willAnswer = { [unowned remote] request in
-            if request.httpMethod == "PUT" {
-                remote.write("theirs", to: "/Backup/Plan.txt")
+            guard request.httpMethod == "PUT" else {
+                return
+            }
+
+            remote.remove("/Backup/Plan.txt")
+
+            if let textAtUpload {
+                remote.write(textAtUpload, to: "/Backup/Plan.txt", modification: Date().addingTimeInterval(60))
             }
         }
 
         let server = makeServer(session: MockRequesting(responder: remote.answer))
+        let address = server.webDAVAddress.appendingPathComponent("Backup/Plan.txt")
 
-        if force {
-            try await server.upload(folder.appendingPathComponent("Plan.txt"), to: "/Backup", force: true)
-        } else {
-            await #expect(throws: RainmakerError.fileAlreadyExists(server.webDAVAddress.appendingPathComponent("Backup/Plan.txt"))) {
-                try await server.upload(folder.appendingPathComponent("Plan.txt"), to: "/Backup")
+        await #expect(throws: force ? RainmakerError.destinationChanged(address) : .fileAlreadyExists(address)) {
+            try await server.upload(folder.appendingPathComponent("Plan.txt"), to: "/Backup", force: force)
+        }
+
+        #expect(remote.text(at: "/Backup/Plan.txt") == textAtUpload)
+    }
+
+    @Test("A refused upload still reports the change when it cannot look up what the server holds")
+    func failedLookupAfterRefusal() async throws {
+        let folder = try makeFolder(["Plan.txt": "local"])
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        let lookups = LockedValue(0)
+        let session = MockRequesting { request in
+            guard request.httpMethod == "PROPFIND" else {
+                return (Data(), 412, nil)
+            }
+
+            return (Data(), lookups.withValue { $0 += 1; return $0 } == 1 ? 404 : 503, nil)
+        }
+
+        let server = makeServer(session: session)
+
+        await #expect(throws: RainmakerError.destinationChanged(server.webDAVAddress.appendingPathComponent("Plan.txt"))) {
+            try await server.upload(folder.appendingPathComponent("Plan.txt"), to: "/", force: true)
+        }
+    }
+
+    @Test("A forced upload does not mind when the same version arrives after the lookup", arguments: [false, true])
+    func interveningSameVersion(exists: Bool) async throws {
+        let folder = try makeFolder(["Plan.txt": "local"])
+        let file = folder.appendingPathComponent("Plan.txt")
+        try setModification(of: file, to: 1_600_000_000.75)
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        // This is what the server sees of a proxy which sends the request once more.
+        let remote = MemoryWebDAV(exists ? ["/Plan.txt"] : [])
+
+        remote.willAnswer = { [unowned remote] request in
+            if request.httpMethod == "PUT" {
+                remote.write("local", to: "/Plan.txt", modification: Date(timeIntervalSince1970: 1_600_000_000))
             }
         }
 
-        #expect(remote.text(at: "/Backup/Plan.txt") == (force ? "local" : "theirs"))
+        let session = MockRequesting(responder: remote.answer)
+        try await makeServer(session: session).upload(file, to: "/", force: true)
+
+        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "PUT", "PROPFIND"])
     }
 
     @Test("A forced upload replaces nothing when it cannot look up what the server holds")

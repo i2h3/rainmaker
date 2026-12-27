@@ -26,6 +26,14 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
     case credentialsRequired
 
     ///
+    /// Somebody else changed or deleted a file on the server, or put one there, while a local one was being uploaded to that place with force, so nothing was overwritten.
+    ///
+    /// ``Server/upload(_:to:force:chunkSize:)`` reports this, because the version somebody else saved would be lost otherwise. It is the counterpart of ``sourceChanged(_:)``.
+    /// Carries the location of the file on the server. Uploading the local file again compares it with what is there by then. It keeps a newer version without an error and overwrites any other one, so ask the user first when both should survive.
+    ///
+    case destinationChanged(URL)
+
+    ///
     /// A move was attempted but the destination already exists and overwriting was not requested.
     ///
     case destinationExists(URL)
@@ -145,6 +153,8 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
                 "The \"\(app)\" app is not available on the server."
             case .credentialsRequired:
                 "Credentials required"
+            case let .destinationChanged(url):
+                "The file at \(url.compatibilityPath()) changed on the server while it was being uploaded."
             case let .destinationExists(url):
                 "A remote item already exists at: \(url.compatibilityPath())"
             case .directoryNotEmpty:
