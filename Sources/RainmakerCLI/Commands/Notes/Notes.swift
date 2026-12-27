@@ -87,9 +87,6 @@ struct Notes: AsyncParsableCommand {
             return content
         }
 
-        // `URL(fileURLWithPath:)` does not expand `~`; do it ourselves so paths like `~/Documents/Note.md` resolve to the user's home directory instead of a literal `~` folder.
-        let expandedPath = (contentFile as NSString).expandingTildeInPath
-
-        return try String(contentsOf: URL(fileURLWithPath: expandedPath), encoding: .utf8)
+        return try String(contentsOf: URL(localArgument: contentFile), encoding: .utf8)
     }
 }

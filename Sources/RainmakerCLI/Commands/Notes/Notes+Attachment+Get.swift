@@ -59,11 +59,9 @@ extension Notes.Attachment {
                 return
             }
 
-            // `URL(fileURLWithPath:)` does not expand `~`; do it ourselves so paths like `~/Desktop/photo.png` resolve to the user's home directory instead of a literal `~` folder.
-            let expandedOutput = (output as NSString).expandingTildeInPath
-            let file = try await server.downloadAttachment(at: path, ofNote: noteId, to: URL(fileURLWithPath: expandedOutput), force: force)
+            let file = try await server.downloadAttachment(at: path, ofNote: noteId, to: URL(localArgument: output), force: force)
 
-            print("\(file.contentType)\t\(expandedOutput)")
+            print("\(file.contentType)\t\((output as NSString).expandingTildeInPath)")
         }
     }
 }
