@@ -343,6 +343,8 @@ public final class Server: Sendable {
             try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
         }
 
+        // A symbolic link stands for the directory it leads to. It is resolved only once it exists, because Foundation removes `..` from the text of any other path, while the system goes to the parent of the directory a link before it leads to.
+        let destination = destination.resolvingSymlinksInPath()
         let destinationDirectoryContents = try fileManager.contentsOfDirectory(at: destination, includingPropertiesForKeys: nil)
 
         if force == false, destinationDirectoryContents.isEmpty == false {
@@ -359,7 +361,7 @@ public final class Server: Sendable {
         var remoteItemsByNames = [[String]: Item]()
 
         // The server tells names apart which the local volume may take for the same one, so that one of the files would silently replace the other. Every volume of Apple's platforms does so for composed and decomposed letters, and that of a Mac usually does so for upper and lower case, too, and then for "ß" and "ss" as well.
-        // shortcut: volumes in the formats Mac OS Extended and ExFAT keep "ß" and "ss" apart but are treated alike, and the variants of Cyrillic letters from U+1C80 to U+1C88 are not recognized, ask the volume with a temporary file once that matters.
+        // shortcut: volumes in the formats Mac OS Extended and ExFAT keep "ß" and "ss" apart but are treated alike, the variants of Cyrillic letters from U+1C80 to U+1C88 are not recognized, nor are the invisible characters Mac OS Extended ignores (U+200C to U+200F, U+202A to U+202E, U+206A to U+206F and U+FEFF), and what goes through a symbolic link to a folder on another volume is compared like the rest, ask the volumes with a temporary file once that matters.
         let ignoresCase = (try? destination.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames) != true
         var takenNames = Set<[String]>()
 
@@ -388,8 +390,8 @@ public final class Server: Sendable {
             for (_, url) in orphanedItems {
                 do {
                     try fileManager.removeItem(at: url)
-                } catch CocoaError.fileNoSuchFile {
-                    // The local item was already removed by somebody else.
+                } catch CocoaError.fileNoSuchFile where (try? fileManager.attributesOfItem(atPath: url.compatibilityPath(percentEncoded: false))) == nil {
+                    // The local item was already removed by somebody else. An ExFAT volume reports the same for one which is still there, when its name was written with composed letters.
                 } catch {
                     firstError = firstError ?? error
                 }
@@ -450,19 +452,20 @@ public final class Server: Sendable {
         // A file never takes the place of a folder, because everything in the folder would be gone.
         try fileManager.assertNotDirectory(at: destination)
 
-        // A symbolic link stands for the file it leads to, whose date counts and which is replaced.
-        let destination = destination.resolvingSymlinksInPath()
+        // A symbolic link stands for the file it leads to, whose date counts and which is replaced. Only what exists is resolved, see ``downloadDirectory(_:to:force:)``.
+        let exists = fileManager.fileExists(atPath: destination.compatibilityPath(percentEncoded: false))
+        let destination = exists ? destination.resolvingSymlinksInPath() : destination
+
+        // Whether a local file with the given attributes is the same version or a newer one, which even a forced download keeps.
+        func isKept(_ attributes: [FileAttributeKey: Any]) -> Bool {
+            lead(of: remoteItem, over: attributes).map { $0 <= 0 } ?? false
+        }
 
         if force == false {
             // Check for the destination file to not exist before starting a potentially long running download.
             try fileManager.assertFileDoesNotExist(at: destination)
-        } else if fileManager.fileExists(atPath: destination.compatibilityPath(percentEncoded: false)) {
-            // Skip the download if the local file is the same version or a newer one.
-            let attributes = try fileManager.attributesOfItem(atPath: destination.compatibilityPath(percentEncoded: false))
-
-            if let lead = lead(of: remoteItem, over: attributes), lead <= 0 {
-                return
-            }
+        } else if exists, try isKept(fileManager.attributesOfItem(atPath: destination.compatibilityPath(percentEncoded: false))) {
+            return
         }
 
         let request = try makeWebDAVRequest(for: source, method: .get)
@@ -486,36 +489,9 @@ public final class Server: Sendable {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
 
-        // Check for the destination file to still not exist after a potentially long running download.
-        if force == false {
-            try fileManager.assertFileDoesNotExist(at: destination)
-        }
-
-        // Stage the payload next to its destination so that putting it in place stays within one volume.
-        // See ``URL/downloadStagingLocation()`` for why the staged location looks the way it does.
-        let stagingLocation = destination.downloadStagingLocation()
-
-        // Registered before the move so that a move which fails after having written part of the payload does not leak it either.
-        // Removal silently does nothing once the staged payload has been consumed or was never created in the first place.
-        defer {
-            try? fileManager.removeItem(at: stagingLocation)
-        }
-
-        try fileManager.moveItem(at: data, to: stagingLocation)
-
-        // A folder may have appeared at the destination while the download was in progress.
-        try fileManager.assertNotDirectory(at: destination)
-
-        if fileManager.fileExists(atPath: destination.compatibilityPath(percentEncoded: false)) {
-            // Replacing keeps the existing file intact until the new content is completely in place, unlike deleting it first and moving the replacement afterwards.
-            _ = try fileManager.replaceItemAt(destination, withItemAt: stagingLocation)
-        } else {
-            // A symbolic link which leads to nothing still occupies the name, although nothing exists there for the file manager. Without force it was refused above.
-            if (try? fileManager.destinationOfSymbolicLink(atPath: destination.compatibilityPath(percentEncoded: false))) != nil {
-                try fileManager.removeItem(at: destination)
-            }
-
-            try fileManager.moveItem(at: stagingLocation, to: destination)
+        // Somebody may have saved a newer version while the download was in progress.
+        guard try fileManager.placeDownload(data, at: destination, force: force, unless: isKept) else {
+            return
         }
 
         // Align the local modification date with the remote state for future change detection.
@@ -1079,13 +1055,17 @@ extension Server: Serving {
     /// A downloaded file gets the modification date it has on the server so that future synchronization runs can detect unchanged files.
     /// The server keeps it in whole seconds, so a local file counts as unchanged when it is from the same second as the remote file and has the same size.
     /// One from the same second with another size is overwritten, because nobody can tell which of the two is newer.
+    /// A newer local file is kept even when it was saved only while its remote counterpart was being downloaded.
     ///
     /// A symbolic link in the destination stands for what it leads to: a file replaces the one the link leads to, and the content of a directory goes into the directory the link leads to, in which nothing is deleted.
     /// A file in there which is a directory on the server, or the other way around, stays, so its remote counterpart does not arrive.
+    /// When two remote files are the same local file through a link, only one of them stays.
     /// With `force`, a link which leads to nothing makes way, and a link without a counterpart in the remote state is deleted, but never what it leads to.
     ///
+    /// A destination which is a symbolic link itself stands for the directory it leads to, so everything else in there is deleted when a directory is downloaded with `force`.
+    ///
     /// The server tells names apart which can be the same one for the local volume, such as `Photo.jpg` and `photo.jpg` for that of most Macs, where one file would silently replace the other.
-    /// A directory with such names is refused before anything is changed.
+    /// A directory with such names is refused before anything is downloaded, replaced or deleted.
     ///
     /// - Parameters:
     ///     - source: The file or root directory to download.
@@ -1101,6 +1081,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a file behind a symbolic link is in the way of a directory, or the other way around. Everything which does not need its place has arrived by then.
     ///     - ``RainmakerError/directoryNotEmpty`` when a directory is downloaded into a non-empty directory while `force` is `false`.
     ///     - The error of the file system when a local item which has to go cannot be deleted. Everything which does not need its place has arrived by then.
+    ///     - The error of the file system when an item cannot be written, for example into a directory without the permission for it or in place of a locked file. This ends the download at once, so the items after it do not arrive.
     ///     - If the calling task is cancelled.
     ///
     public func download(_ source: String, to destination: URL, force: Bool = false) async throws {
@@ -1109,7 +1090,7 @@ extension Server: Serving {
         let item = try await info(source)
 
         if item.isDirectory {
-            try await downloadDirectory(source, to: destination.resolvingSymlinksInPath(), force: force)
+            try await downloadDirectory(source, to: destination, force: force)
         } else {
             // The name is that of the path rather than ``Item/name``, which only is what the server displays and could even lead out of the destination.
             guard let name = item.path.pathNames.last else {
@@ -1142,6 +1123,8 @@ extension Server: Serving {
     /// A forced upload of a directory deletes everything in the destination which the source does not contain, so the destination should hold nothing but the copy.
     /// Without `force`, nothing is overwritten or deleted, not even a file which somebody else adds to the destination while the upload is running.
     ///
+    /// > Warning: An external storage of the server may ignore the case of names. There, a forced upload of a directory loses an item which was renamed only in the case of its letters since the last one, without an error: the server takes the new name for the item it already holds, which is then deleted because the source does not contain the old name.
+    ///
     /// The local modification date of an uploaded file is preserved on the server via the `X-OC-Mtime` header so that future synchronization runs can detect unchanged files.
     /// The server keeps it in whole seconds, so a remote file counts as unchanged when it is from the same second as the local file and has the same size.
     /// One from the same second with another size is overwritten, because nobody can tell which of the two is newer.
@@ -1159,13 +1142,13 @@ extension Server: Serving {
     ///     - source: The file or root directory in the local file system to upload.
     ///       This can be either a file or a directory.
     ///     - destination: The remote directory to upload into.
-    ///       For directory uploads, this directory is created automatically when it does not yet exist.
+    ///       For directory uploads, this directory is created automatically when it does not yet exist, while its parent has to exist.
     ///       The content of the source is placed directly into that directory.
     ///     - force: Whether the remote state should be overwritten with the local state or not. This is `false` by default.
     ///     - chunkSize: The size in bytes of the chunks a file larger than this is uploaded in. Defaults to ``defaultChunkSize``.
     ///
     /// - Throws:
-    ///     - ``RainmakerError/notFound`` when the local source does not exist.
+    ///     - ``RainmakerError/notFound`` when the local source does not exist, or when a directory is uploaded and the parent of the remote destination does not exist.
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when an equally named remote item already exists in the place of an uploaded file while `force` is `false`, even if it appeared only during the upload.
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a single file is uploaded and an equally named remote directory exists, whatever `force` is.
     ///     - ``RainmakerError/directoryNotEmpty`` when a directory is uploaded into a non-empty remote directory while `force` is `false`.

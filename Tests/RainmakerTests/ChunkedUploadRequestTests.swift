@@ -317,6 +317,21 @@ import Testing
         #expect(requests.last?.url == requests[1].url)
     }
 
+    @Test("Chunks The Server Does Not Assemble Are An Error", arguments: [400, 423, 507])
+    func failedAssembly(statusCode: Int) async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        let session = MockRequesting { $0.httpMethod == "MOVE" ? (Data(), statusCode, nil) : Self.defaultAnswer(for: $0) }
+
+        await #expect(throws: RainmakerError.unexpectedStatus(code: statusCode)) {
+            try await makeServer(session: session).upload(file.url, to: "/", force: true, chunkSize: Server.minimumChunkSize)
+        }
+    }
+
     @Test("Changed Source Is Not Assembled")
     func changedSource() async throws {
         let file = try makeFile(named: "Large.bin", size: 2 * Server.minimumChunkSize + 1)

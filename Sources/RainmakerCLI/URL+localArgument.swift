@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 Iva Horn
+// SPDX-License-Identifier: MIT
+
+import Foundation
+
+extension URL {
+    ///
+    /// Create the URL of the local item an argument names, such as ``Upload/source`` and ``Download/destination``.
+    ///
+    /// `URL(fileURLWithPath:)` alone takes a leading `~` for a name rather than for the home directory.
+    /// It also removes `..` from the text of a relative path, but not from that of an absolute one, while the system goes to the parent of the directory a symbolic link before it leads to. Without the current directory in front, `bin/../output` would therefore be another folder than for every other command when `bin` is a link.
+    ///
+    /// - Parameters:
+    ///     - argument: The path as it was given.
+    ///
+    init(localArgument argument: String) {
+        let path = (argument as NSString).expandingTildeInPath
+
+        // The slash is looked for among the scalars, because it makes one character with a combining mark a name may start with.
+        self.init(fileURLWithPath: path.unicodeScalars.first == "/" ? path : FileManager.default.currentDirectoryPath + "/" + path)
+    }
+}
