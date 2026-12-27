@@ -68,12 +68,19 @@ struct PushNotificationsConnection {
     var pingInterval: TimeInterval = 30
 
     ///
-    /// How long a liveness ping may wait for its pong before the connection is considered dead and closed, so ``ServerEventCoordinator`` reconnects.
+    /// How long a liveness ping may wait for its pong before the connection is considered dead and closed, so ``ServerEventCoordinator`` reconnects where closing ends the session, see ``WebSocketChannel/cancel()``.
     ///
     /// The framework is known to sometimes never report a ping's outcome at all, which without this limit would silently end liveness checking for the rest of the connection.
-    /// The server's answer to the credentials may take as long, because pings only start after it, so nothing else would end a connection to a server which accepts it and then stays silent.
     ///
     var pongTimeout: TimeInterval = 10
+
+    ///
+    /// How long the server may take to answer the credentials before the connection is closed, so ``ServerEventCoordinator`` reconnects where closing ends the session, see ``WebSocketChannel/cancel()``.
+    ///
+    /// Pings only start after that answer, so nothing else would end a connection to a server which accepts it and then stays silent.
+    /// The limit only has to catch such a server and is therefore far above ``pongTimeout``, because one which is merely slow to check the credentials still delivers everything afterwards.
+    ///
+    var authenticationTimeout: TimeInterval = 60
 
     ///
     /// Open the connection, authenticate, and pump events into `continuation` until the connection ends.
@@ -90,7 +97,7 @@ struct PushNotificationsConnection {
 
         let logger = logger
 
-        // Neither URLSession's send() nor its receive() observes task cancellation, so a cancelled subscription has to close the channel itself, which is what ends whichever of them is outstanding, during authentication as much as afterwards.
+        // Neither URLSession's send() nor its receive() observes task cancellation, so a cancelled subscription has to close the channel itself, during authentication as much as afterwards. That ends whichever of them is outstanding, with the exception ``WebSocketChannel/cancel()`` names.
         try await withTaskCancellationHandler {
             var authenticated = false
 
@@ -125,15 +132,15 @@ struct PushNotificationsConnection {
     }
 
     ///
-    /// Read frames until the server confirms authentication, throwing on rejection or when it takes longer than ``pongTimeout``.
+    /// Read frames until the server confirms authentication, throwing on rejection or when it takes longer than ``authenticationTimeout``.
     ///
     /// The credentials are sent before this limit starts, because sending them waits for the connection to be established.
-    /// `URLSession` gives up on that by itself after a minute, while closing the channel meanwhile has been seen to leave the sending hanging for ever in an executable linked for an old system, such as the CLI.
+    /// `URLSession` gives up on that by itself after a minute, while closing the channel meanwhile would leave the sending hanging where ``WebSocketChannel/cancel()`` does not end it.
     ///
     private func authenticate(on channel: any WebSocketChannel) async throws {
-        // Closing the channel is what ends the outstanding receive(), because it does not observe task cancellation.
-        let deadline = Task { [pongTimeout] in
-            try await Task.sleep(nanoseconds: UInt64(pongTimeout * 1_000_000_000))
+        // Only closing the channel can end the outstanding receive(), because it does not observe task cancellation.
+        let deadline = Task { [authenticationTimeout] in
+            try await Task.sleep(nanoseconds: UInt64(authenticationTimeout * 1_000_000_000))
             channel.cancel()
         }
 
@@ -182,7 +189,7 @@ struct PushNotificationsConnection {
                 try await Self.ping(on: channel, interval: pingInterval, timeout: pongTimeout)
             }
 
-            // The first task to finish or throw ends the session and its outcome is surfaced. Closing the channel right away, rather than once the group has drained, is what ends the other task, because neither URLSession's receive() nor its pong handler observes task cancellation. Cancelling first lets the ping the channel still has outstanding be told apart from a repeated report of one that already ended.
+            // The first task to finish or throw ends the session and its outcome is surfaced. Closing the channel right away, rather than once the group has drained, is what ends the other task, because neither URLSession's receive() nor its pong handler observes task cancellation. Where closing does not end it either, see ``WebSocketChannel/cancel()``, the session hangs here. Cancelling first lets the ping the channel still has outstanding be told apart from a repeated report of one that already ended.
             defer {
                 group.cancelAll()
                 channel.cancel()
