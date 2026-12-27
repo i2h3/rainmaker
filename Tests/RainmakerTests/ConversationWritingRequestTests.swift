@@ -698,6 +698,35 @@ import Testing
         ])
     }
 
+    @Test("Sending A File Deletes Its Draft When The Upload Or Posting Is Cancelled", arguments: ["PUT", "POST"])
+    func sendFileDeletesDraftOnCancellation(during method: String) async throws {
+        // The draft folder is requested with `POST` as well.
+        let session = SuspendingRequesting(suspending: { $0.httpMethod == method && $0.url?.lastPathComponent != "folder" }, through: makeSendFileSession())
+        let server = makeServer(session: session)
+        let source = try makeSourceFile(named: "Report 1.pdf")
+
+        defer {
+            try? FileManager.default.removeItem(at: source.folder)
+        }
+
+        let sending = Task {
+            try await server.sendFile(source.file, toConversation: token)
+        }
+
+        #expect(try await eventually { session.suspendedCount == 1 })
+        sending.cancel()
+
+        let result = await sending.result
+
+        #expect(throws: URLError.self) {
+            try result.get()
+        }
+
+        let requests = session.answering.requests
+        #expect(requests.map(\.httpMethod) == (method == "PUT" ? ["POST", "PROPFIND", "DELETE"] : ["POST", "PROPFIND", "PUT", "DELETE"]))
+        #expect(requests.last?.url == requests[1].url)
+    }
+
     @Test("Sending A File Reports The Failure Of Posting Over That Of Deleting The Draft")
     func sendFileAttachAndDeleteFailure() async throws {
         let session = makeSendFileSession(attachStatus: 403, deleteStatus: 500)

@@ -68,7 +68,7 @@ import Testing
     ///
     /// Build a server whose session is the given mock.
     ///
-    private func makeServer(session: MockRequesting) -> Server {
+    private func makeServer(session: any Requesting) -> Server {
         Server(address: serverAddress, password: "admin", user: "admin", session: session, userAgent: "RainmakerTests")
     }
 
@@ -92,6 +92,13 @@ import Testing
         try FileManager.default.setAttributes([.modificationDate: modification], ofItemAtPath: url.compatibilityPath(percentEncoded: false))
 
         return TestFile(url: url, directory: directory, content: content)
+    }
+
+    ///
+    /// The names of the chunks which are staged in the temporary folder at the moment, also by other tests.
+    ///
+    private func stagedChunks() throws -> Set<String> {
+        try Set(FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.compatibilityPath(percentEncoded: false)).filter { $0.hasPrefix(".rainmaker-") && $0.hasSuffix(".chunk") })
     }
 
     ///
@@ -352,6 +359,155 @@ import Testing
         let requests = session.requests
         #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "DELETE"])
         #expect(requests.last?.url == requests[1].url)
+    }
+
+    @Test("Cancelled Chunk Still Removes The Transfer")
+    func cancelledChunk() async throws {
+        let file = try makeFile(named: "Large.bin", size: 2 * Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        let session = SuspendingRequesting(suspending: { $0.httpMethod == "PUT" && $0.url?.lastPathComponent == "2" }, through: MockRequesting(responder: Self.defaultAnswer))
+        let server = makeServer(session: session)
+
+        let upload = Task {
+            try await server.upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
+        }
+
+        #expect(try await eventually { session.suspendedCount == 1 })
+        upload.cancel()
+
+        let result = await upload.result
+        let error = #expect(throws: URLError.self) {
+            try result.get()
+        }
+
+        #expect(error?.code == .cancelled)
+
+        // The removal has been answered by the time the upload ends, because another attempt uses the same folder.
+        let requests = session.answering.requests
+        #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "DELETE"])
+        #expect(requests.last?.url == requests[1].url)
+
+        // The staged copies are gone, the one of the cancelled chunk included.
+        #expect(session.uploadSources.count == 2)
+        #expect(session.uploadSources.allSatisfy { FileManager.default.fileExists(atPath: $0.compatibilityPath(percentEncoded: false)) == false })
+    }
+
+    @Test("Upload From A Cancelled Task Stages Nothing")
+    func uploadFromCancelledTask() async throws {
+        let file = try makeFile(named: "Large.bin", size: 2 * Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        // The mock answers requests from a cancelled task, so it is the copying of a chunk which has to notice the cancellation.
+        let session = MockRequesting(responder: Self.defaultAnswer)
+        let server = makeServer(session: session)
+        let stagedBefore = try stagedChunks()
+
+        let upload = Task {
+            while Task.isCancelled == false {
+                await Task.yield()
+            }
+
+            try await server.upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
+        }
+
+        upload.cancel()
+
+        let result = await upload.result
+
+        #expect(throws: CancellationError.self) {
+            try result.get()
+        }
+
+        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "DELETE"])
+        #expect(session.uploadSources.isEmpty)
+
+        // Other tests stage chunks at the same time but remove them again, while one left behind here would stay.
+        #expect(try await eventually { (try? stagedChunks().subtracting(stagedBefore).isEmpty) == true })
+    }
+
+    @Test("Cancellation After The Last Chunk Still Removes The Transfer")
+    func cancellationAfterLastChunk() async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        let session = MockRequesting { request in
+            if request.httpMethod == "PUT", request.url?.lastPathComponent == "2" {
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+
+            return Self.defaultAnswer(for: request)
+        }
+
+        let server = makeServer(session: session)
+
+        let upload = Task {
+            try await server.upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
+        }
+
+        let result = await upload.result
+
+        #expect(throws: CancellationError.self) {
+            try result.get()
+        }
+
+        // The server is not asked to assemble the chunks, which would leave open what becomes of them.
+        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "DELETE"])
+    }
+
+    @Test("Cancellation During A Refusal Still Removes The Transfer")
+    func cancellationDuringRefusal() async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        let answering = MockRequesting { request in
+            guard request.httpMethod == "MOVE" else {
+                return Self.defaultAnswer(for: request)
+            }
+
+            withUnsafeCurrentTask { $0?.cancel() }
+            return (Data(), 400, nil)
+        }
+
+        // Nothing is suspended, but a request of the cancelled task fails as it does with a session.
+        let server = makeServer(session: SuspendingRequesting(suspending: { _ in false }, through: answering))
+
+        let upload = Task {
+            try await server.upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
+        }
+
+        let result = await upload.result
+
+        #expect(throws: RainmakerError.unexpectedStatus(code: 400)) {
+            try result.get()
+        }
+
+        #expect(answering.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE", "DELETE"])
+    }
+
+    @Test("Removal Without An Answer Does Not Keep The Upload From Ending")
+    func unansweredRemoval() async throws {
+        let server = makeServer(session: MockRequesting(responder: Self.defaultAnswer))
+        let isFinished = LockedValue(false)
+
+        Task {
+            await server.cleanUp(within: 0.05) { try await Task.sleep(nanoseconds: 3_600_000_000_000) }
+            isFinished.set(true)
+        }
+
+        #expect(try await eventually { isFinished.get() })
     }
 
     @Test("Chunks Are Only Removed When The Server Refuses To Assemble Them", arguments: [(400, true), (403, true), (404, false), (408, false), (409, true), (412, true), (423, false), (429, false), (500, false), (502, false), (503, false), (504, false), (507, false)])
