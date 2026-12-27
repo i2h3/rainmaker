@@ -8,12 +8,7 @@ import Testing
 ///
 /// The requests the task processing calls send and how they map the answers, against a mocked session with bodies as Nextcloud 35.0.4 answers.
 ///
-@Suite("Task Processing Requests") struct TaskProcessingRequestTests {
-    ///
-    /// The address every mocked server uses.
-    ///
-    let serverAddress = URL(string: "http://localhost/")!
-
+@Suite("Task Processing Requests") struct TaskProcessingRequestTests: TransferTesting {
     ///
     /// A text to speech task right after scheduling, with the defaults the server filled in.
     ///
@@ -23,13 +18,6 @@ import Testing
     /// The same task once it succeeded.
     ///
     let successful = #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"task":{"id":15,"type":"core:text2speech","lastUpdated":1797501306,"status":"STATUS_SUCCESSFUL","userId":"admin","appId":"rainmaker","input":{"voice":"voice_1787","speed":1,"input":"Hello from Rainmaker."},"output":{"speech":113},"customId":"","completionExpectedAt":1797501363,"progress":1,"scheduledAt":1797501303,"startedAt":1797501303,"endedAt":1797501306,"allowCleanup":true,"includeWatermark":false,"userFacingErrorMessage":null,"preferStreaming":false}}}}"#
-
-    ///
-    /// Create a server answering every request through `session`.
-    ///
-    private func makeServer(session: any Requesting) -> Server {
-        Server(address: serverAddress, password: "admin", user: "admin", session: session, userAgent: "RainmakerTests")
-    }
 
     ///
     /// The JSON body of `request` as a dictionary.
@@ -110,6 +98,30 @@ import Testing
         #expect(mock.requests.first?.url?.path == "/ocs/v2.php/taskprocessing/tasks/15/file/113")
         #expect(contentType == "audio/mpeg")
         #expect(try Data(contentsOf: destination) == Data("ID3".utf8))
+    }
+
+    @Test("A download without force never replaces a file, also not one which appears meanwhile", arguments: [false, true])
+    func downloadOntoFile(appearsMeanwhile: Bool) async throws {
+        let folder = try makeFolder(appearsMeanwhile ? [:] : ["speech.mp3": "mine"])
+        let destination = folder.appendingPathComponent("speech.mp3")
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        let mock = MockRequesting { _ in
+            try Data("mine".utf8).write(to: destination)
+            return (Data("ID3".utf8), 200, nil)
+        }
+
+        await #expect(throws: RainmakerError.fileAlreadyExists(destination)) {
+            try await makeServer(session: mock).downloadTaskFile(113, ofTask: 15, to: destination)
+        }
+
+        // A file which is there from the start spares the request.
+        #expect(mock.requests.count == (appearsMeanwhile ? 1 : 0))
+        #expect(try text(of: destination) == "mine")
+        #expect(try contents(of: folder) == ["speech.mp3"])
     }
 
     @Test("Mixed values decode")

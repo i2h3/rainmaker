@@ -32,6 +32,11 @@ actor MockWebSocketChannel: WebSocketChannel {
     private let answerDelay: TimeInterval
 
     ///
+    /// How long ``send(_:)`` takes for each text, as one does which waits for the connection to be established.
+    ///
+    private let sendDelay: TimeInterval
+
+    ///
     /// How pings are answered.
     ///
     private let pingBehavior: MockPingBehavior
@@ -64,13 +69,15 @@ actor MockWebSocketChannel: WebSocketChannel {
     ///     - closesWhenExhausted: Whether to report a drop once the frames run out. Defaults to `false`, which keeps the connection open until cancelled or closed.
     ///     - ignoresTaskCancellation: Whether keeping the connection open ignores task cancellation and ends only when the channel is closed. Defaults to `false`.
     ///     - answerDelay: How long the first frame takes to arrive, in seconds. Defaults to `0`.
+    ///     - sendDelay: How long each text takes to be sent, in seconds. Defaults to `0`.
     ///     - pingBehavior: How pings are answered. Defaults to answering every ping.
     ///
-    init(frames: [WebSocketFrame], closesWhenExhausted: Bool = false, ignoresTaskCancellation: Bool = false, answerDelay: TimeInterval = 0, pingBehavior: MockPingBehavior = .pong) {
+    init(frames: [WebSocketFrame], closesWhenExhausted: Bool = false, ignoresTaskCancellation: Bool = false, answerDelay: TimeInterval = 0, sendDelay: TimeInterval = 0, pingBehavior: MockPingBehavior = .pong) {
         self.frames = frames
         self.closesWhenExhausted = closesWhenExhausted
         self.ignoresTaskCancellation = ignoresTaskCancellation
         self.answerDelay = answerDelay
+        self.sendDelay = sendDelay
         self.pingBehavior = pingBehavior
     }
 
@@ -80,20 +87,28 @@ actor MockWebSocketChannel: WebSocketChannel {
         closure.close()
     }
 
-    func send(_ text: String) async throws {
-        sent.append(text)
-    }
+    ///
+    /// Wait for the given number of seconds, or throw as soon as the channel is closed.
+    ///
+    private func wait(for seconds: TimeInterval) async throws {
+        let end = Date().addingTimeInterval(seconds)
 
-    func receive() async throws -> WebSocketFrame {
-        let answer = Date().addingTimeInterval(index == 0 ? answerDelay : 0)
-
-        while Date() < answer {
+        while Date() < end {
             try await Task.sleep(nanoseconds: 5_000_000)
 
             if closure.isClosed {
                 throw MockWebSocketError.closed
             }
         }
+    }
+
+    func send(_ text: String) async throws {
+        try await wait(for: sendDelay)
+        sent.append(text)
+    }
+
+    func receive() async throws -> WebSocketFrame {
+        try await wait(for: index == 0 ? answerDelay : 0)
 
         if index < frames.count {
             let frame = frames[index]

@@ -272,6 +272,45 @@ import Testing
         #expect(connector.openedChannelCount == 1)
     }
 
+    @Test("The Limit For The Credentials Starts Once They Are Sent", .enabled(if: ServerEventCoordinator.platformSupportsWebSocket))
+    func limitForTheCredentialsStartsOnceTheyAreSent() async throws {
+        // The two credentials together take twice as long as the limit, as they do while the connection is still being established.
+        let slow = MockWebSocketChannel(frames: [.text("authenticated")], sendDelay: 0.25)
+        let connector = MockWebSocketConnecting(channels: [slow, MockWebSocketChannel(frames: [.text("authenticated")])])
+        let server = makeServer(session: MockRequesting(string: capabilities(pushing: ["notifications"])), webSocket: connector)
+        let stream = makeStream(server: server, options: ServerEventOptions(subjects: [.notifications], pollInterval: 100, emitConnectedOnStart: false), authenticationTimeout: 0.25)
+
+        let events = try await firstEvents(1, from: stream)
+        #expect(events == [.connected])
+        #expect(connector.openedChannelCount == 1)
+    }
+
+    @Test("The Limit For The Credentials Ends With Their Answer", .enabled(if: ServerEventCoordinator.platformSupportsWebSocket))
+    func limitForTheCredentialsEndsWithTheirAnswer() async throws {
+        let channel = MockWebSocketChannel(frames: [.text("authenticated")])
+        let server = makeServer(session: MockRequesting(string: capabilities(pushing: ["notifications"])), webSocket: MockWebSocketConnecting(channels: [channel]))
+        let stream = makeStream(server: server, options: ServerEventOptions(subjects: [.notifications], pollInterval: 100, emitConnectedOnStart: false), pingInterval: 0.01, authenticationTimeout: 0.25)
+
+        let consumer = Task {
+            for try await _ in stream {}
+        }
+
+        defer {
+            consumer.cancel()
+        }
+
+        // This many pings one after another take twice as long as the limit.
+        #expect(try await eventually { await channel.pingCount() >= 50 || channel.closure.isClosed })
+        #expect(channel.closure.isClosed == false)
+    }
+
+    @Test("The Server Has A Minute To Answer The Credentials")
+    func limitForTheCredentials() {
+        let server = makeServer(session: MockRequesting(string: ""), webSocket: MockWebSocketConnecting(channels: []))
+        let coordinator = ServerEventCoordinator(server: server, options: ServerEventOptions(), logger: Logger(subsystem: "RainmakerTests", category: "ServerEvents"))
+        #expect(coordinator.authenticationTimeout == 60)
+    }
+
     @Test("Authenticated Connection Resets The Connection Failure Count", .enabled(if: ServerEventCoordinator.platformSupportsWebSocket))
     func authenticatedConnectionResetsTheConnectionFailureCount() async throws {
         let failing = { MockWebSocketChannel(frames: [], closesWhenExhausted: true) }
