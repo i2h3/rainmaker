@@ -507,18 +507,22 @@ import Testing
         let unchanged = folder.appendingPathComponent("Same.txt")
         try setModification(of: unchanged, to: MemoryWebDAV.modification.timeIntervalSince1970)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: unchanged.path)
-        try #require(mkfifo(folder.appendingPathComponent("Pipe").path, 0o600) == 0)
+        let pipe = folder.appendingPathComponent("Pipe").path
+        try #require(mkfifo(pipe, 0o600) == 0)
+
+        // Somebody who may write to the pipe keeps an upload which opens it nevertheless from waiting for ever.
+        let writer = open(pipe, O_RDWR | O_NONBLOCK)
 
         defer {
+            close(writer)
             try? FileManager.default.removeItem(at: folder)
         }
 
         // The notes take the place of a folder, so the upload looks for files it cannot read before it deletes that.
-        let backup = MemoryWebDAV(["/Backup/Notes/a.txt", "/Backup/Pipe", "/Backup/Same.txt"])
+        let backup = MemoryWebDAV(["/Backup/Notes/a.txt", "/Backup/Pipe/a.txt", "/Backup/Same.txt"])
         try await makeServer(session: MockRequesting(responder: backup.answer)).upload(folder, to: "/Backup", force: true)
 
-        #expect(backup.paths == ["/Backup/", "/Backup/New.txt", "/Backup/Notes", "/Backup/Pipe", "/Backup/Same.txt"])
-        #expect(backup.text(at: "/Backup/Pipe") == "remote")
+        #expect(backup.paths == ["/Backup/", "/Backup/New.txt", "/Backup/Notes", "/Backup/Pipe/", "/Backup/Pipe/a.txt", "/Backup/Same.txt"])
     }
 
     @Test("A symbolic link is uploaded under its own name as the file it leads to, and left out when it leads to no file")

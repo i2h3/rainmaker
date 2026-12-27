@@ -1196,7 +1196,7 @@ extension Server: Serving {
     /// The header is omitted for a modification date up to 86400 seconds after the Unix epoch, which the server refuses, and for one which cannot be expressed as a whole number of seconds. The server records the upload time instead then. Its copy counts as newer from then on, so a changed version which keeps such a date, as every file of a Nix store does, is not uploaded any more, also with `force` and without an error.
     ///
     /// A symbolic link is uploaded under its own name as the file it leads to, and one given as the source may also lead to a directory.
-    /// In a directory, links to other directories and broken ones are left out, and what the server holds in their place stays there, also with `force`. The same goes for pipes, sockets and devices.
+    /// In a directory, links to other directories and broken ones are left out, and what the server holds in their place stays there, also with `force`. The same goes for pipes, sockets and devices. With `force`, a directory takes the place of a remote file even when everything in it is left out.
     ///
     /// A file larger than `chunkSize` is not sent in a single request but as a sequence of chunks the server assembles once the last one has arrived, which keeps uploads of large files within the request size and time limits of the server and any reverse proxy in front of it.
     /// The chunks are staged in a folder below ``uploadsAddress`` and sent one after another. That folder is removed again when a chunk cannot be sent or when the server refuses to assemble them, unless the upload was cancelled or the server cannot be reached any more.
@@ -1208,6 +1208,7 @@ extension Server: Serving {
     /// > Only the size and the date of the uploaded file, as ``info(_:)`` returns them, prove that it has arrived. The old ones, or no file at all, prove nothing, because the server updates them last, when it may already have replaced the content.
     /// > Give the server as long as the upload itself allows it, which is up to 30 minutes, and then upload the file again. A new attempt removes the chunks of the last one, and with them those of an assembly which may still be running. The server discards chunks which are left behind after one to two days, provided that its background jobs run.
     /// > When ``info(_:)`` shows a size by then which is neither the old one nor the one of the uploaded file, the server holds only the beginning of the latter, or a version somebody else has saved meanwhile. If it is cut off, delete it with ``delete(_:)`` before uploading the file again, because its date counts as newer and even a forced upload skips it without an error.
+    /// > The error does not name the file, so compare all files with those on the server after the upload of a directory.
     ///
     /// - Parameters:
     ///     - source: The file or root directory in the local file system to upload.
