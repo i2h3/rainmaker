@@ -8,12 +8,12 @@ import Foundation
 ///
 /// On Nextcloud, conversations are provided by the "Talk" app which, unlike most of what this library covers, is not part of a Nextcloud installation and has to be installed separately. When that app is available the server advertises this object under the `spreed` key, which is why ``key`` is `"spreed"` — the app's own internal identifier, which predates the name it is presented under. Its mere presence is the signal a client needs before calling ``Server/conversations()``: check it with `try await capabilities().contains(Talk.self)`.
 ///
-/// Unlike the ``Notes``, ``Notifications`` and ``Activity`` capabilities, this object is advertised to anonymous clients as well, so its presence says that the app is installed on the server rather than that the authenticated user may use it.
+/// Unlike the ``Notes``, ``Notifications`` and ``Activity`` capabilities, this object is advertised to anonymous clients as well. Without credentials its presence only says that the app is installed on the server. With credentials it also says that the account may use the app, because the server leaves the object out otherwise.
 ///
 /// Talk versions its endpoints in their paths rather than advertising an API version, so there is nothing to check here the way ``Notes/isSupported`` checks the notes API. What a given server can do is described by named feature flags instead, which ``supports(_:)`` looks up.
 /// The lists of features and the version are kept optional so that a server which omits one of them still decodes successfully, and ``storesAttachmentsPerConversation`` is `false` when the server omits it.
 ///
-/// The app's configuration, which the server advertises under `config` and `config-local`, is deliberately not modelled beyond the single flag ``storesAttachmentsPerConversation`` reads: it is deeply nested, it is reshaped between Talk releases, and nothing else of it is needed to list conversations or to send to them. A downstream project which needs another part of it can declare its own ``Capability`` with the same ``key`` modelling just that subtree, which is exactly the extension point ``Capability`` offers.
+/// The app's configuration, which the server advertises under `config` and `config-local`, is deliberately not modeled beyond the single flag ``storesAttachmentsPerConversation`` reads: it is deeply nested, it is reshaped between Talk releases, and nothing else of it is needed to list conversations or to send to them. A downstream project which needs another part of it can declare its own ``Capability`` with the same ``key`` modeling just that subtree, which is exactly the extension point ``Capability`` offers.
 ///
 public struct Talk: Capability {
     ///
@@ -46,7 +46,7 @@ public struct Talk: Capability {
     /// Whether the server keeps the files sent into a conversation in a folder per conversation, which is what ``Server/sendFile(_:toConversation:caption:)`` requires.
     ///
     /// This corresponds to the server's `config` → `attachments` → `conversation-subfolders` field, which Talk 24 introduced together with the endpoints that sending a file is built on. It is `false` when the server does not advertise the field, as every older release does, and when an administrator turned the folders off, in both of which cases sending a file fails.
-    /// The name mirrors ``Notes/storesAttachmentsPerNote``, and like that one it is a behaviour of the app which no feature flag in ``features`` announces.
+    /// The name mirrors ``Notes/storesAttachmentsPerNote``, and like that one it is a behavior of the app which no feature flag in ``features`` announces.
     ///
     public let storesAttachmentsPerConversation: Bool
 
@@ -93,7 +93,7 @@ public struct Talk: Capability {
     ///
     /// Decode the capability from the object the server advertises under ``key``.
     ///
-    /// The lists of features and the version are optional, so that a server which omits one of them still decodes, and ``storesAttachmentsPerConversation`` is read from two levels below `config` without modelling anything else there and is `false` when any level is missing.
+    /// The lists of features and the version are optional, so that a server which omits one of them still decodes, and ``storesAttachmentsPerConversation`` is read from two levels below `config` without modeling anything else there and is `false` when any level is missing.
     ///
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)

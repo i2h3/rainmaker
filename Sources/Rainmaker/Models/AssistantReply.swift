@@ -11,7 +11,9 @@ import Foundation
 @nonexhaustive
 public enum AssistantReply: Hashable, Sendable {
     ///
-    /// The answer is still being generated, or waits for a worker to pick its task up, which `slowPickup` says has not happened in the expected time. On a server without a dedicated background job worker that is the normal case.
+    /// The answer is still being generated, or its task waits for a worker to pick it up.
+    ///
+    /// `slowPickup` tells whether the task had to wait for more than five minutes, or has been waiting that long so far. On a server without a dedicated background job worker that is the normal case.
     ///
     case pending(slowPickup: Bool)
 

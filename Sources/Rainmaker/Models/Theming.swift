@@ -10,6 +10,7 @@ import Foundation
 /// Use it as a template for your own capability types.
 ///
 /// ``url``, ``privacyUrl`` and ``background`` are kept as strings on purpose: depending on server configuration they may be empty or, in the case of ``background``, hold a color value rather than a link.
+/// With credentials, ``color``, the colors derived from it and ``background`` are those the user chose for their own account, if any. Without credentials, they are always those of the instance.
 ///
 public struct Theming: Capability {
     ///
@@ -73,7 +74,7 @@ public struct Theming: Capability {
     public let logo: URL
 
     ///
-    /// The background, either a URL to an image or a color value.
+    /// The background, which is a color value when ``backgroundPlain`` is `true`, and the address of an image otherwise, either a complete URL or only the path on the host.
     ///
     public let background: String
 

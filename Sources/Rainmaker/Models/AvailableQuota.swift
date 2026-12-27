@@ -16,17 +16,17 @@ public enum AvailableQuota: Model, Hashable {
     case limited(Int64)
 
     ///
-    /// Equals the raw representation as `-1`.
+    /// The server has not computed how many bytes are available, which it reports as `-1`.
     ///
     case uncomputed
 
     ///
-    /// Equals the raw representation as `-2`.
+    /// The server cannot tell how many bytes are available, which it reports as `-2`.
     ///
     case unknown
 
     ///
-    /// Equals the raw representation as `-3`.
+    /// No quota limits the directory, which the server reports as `-3`.
     ///
     case unlimited
 

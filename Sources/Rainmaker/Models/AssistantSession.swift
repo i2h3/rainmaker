@@ -6,7 +6,7 @@ import Foundation
 ///
 /// A chat session of Nextcloud Assistant, which holds one conversation between the user and Assistant, as ``Server/assistantSessions()`` lists it.
 ///
-/// > Warning: The server renames a session on its own. The first message sent with the server's "first human message" flag, the transcript of a first voice message, and the generation of a title all replace the title. Identify a session by its ``id``, never by its ``title``.
+/// > Warning: The title can change at any time. Assistant's web interface replaces it when the first message of the session is sent there and lets the user edit it, and the server itself gives a title to an untitled session whose first message is a voice message. Identify a session by its ``id``, never by its ``title``.
 ///
 public struct AssistantSession: Model, Decodable, Hashable, Identifiable {
     ///
@@ -15,7 +15,7 @@ public struct AssistantSession: Model, Decodable, Hashable, Identifiable {
     public let id: Int
 
     ///
-    /// The title of the session, or `nil` when it has none.
+    /// The title of the session, or `nil` when it has none. The server stores at most 256 characters, and a request with a longer title can fail.
     ///
     public let title: String?
 
@@ -30,7 +30,7 @@ public struct AssistantSession: Model, Decodable, Hashable, Identifiable {
     public let isRemembered: Bool
 
     ///
-    /// The keys of a session object, of which only those modelled here are read.
+    /// The keys of a session object, of which only those modeled here are read.
     ///
     private enum CodingKeys: String, CodingKey {
         case id

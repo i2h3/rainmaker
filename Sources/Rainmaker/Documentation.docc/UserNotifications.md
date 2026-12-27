@@ -5,7 +5,8 @@ List what the server currently has queued for the authenticated user.
 ## Overview
 
 These are what is worth retrieving again in response to ``ServerEvent/notifications``.
-Whether and how many notifications are pending follows from the returned array, and whether the app providing them is installed at all is advertised through the ``Notifications`` capability.
+The server returns the 25 newest notifications at most, so there can be more of them than the returned array holds.
+Whether the app providing them is installed at all is advertised through the ``Notifications`` capability.
 
 ## Topics
 

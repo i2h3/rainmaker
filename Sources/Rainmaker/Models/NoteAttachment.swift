@@ -19,7 +19,7 @@ public struct NoteAttachment: Model, Hashable {
     ///
     /// The MIME type of ``data`` as the server states it, e.g. `"image/png"`.
     ///
-    /// The server derives it from the extension of the file name rather than from the bytes, and it reports types a browser would render as a document, which are SVG and HTML, as `"text/plain"`, so that opening an attachment cannot run anything. A type it does not know is `"application/octet-stream"`, which is also what a response without a type is taken to be.
+    /// The server derives it from the extension of the file name rather than from the bytes. It reports types it does not consider safe to open in a browser, among them SVG, HTML, XML, JSON and JavaScript, as `"text/plain"`, so that opening an attachment cannot run anything. A type it does not know is `"application/octet-stream"`, which is also what a response without a type is taken to be.
     ///
     public let contentType: String
 

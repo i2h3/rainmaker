@@ -12,7 +12,7 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
     ///
     public struct Comments: Model, Hashable {
         ///
-        /// The relative path on the server.
+        /// The path of the comments on the server, e.g. `"/remote.php/dav/comments/files/42"`, or `nil` when the server does not tell it.
         ///
         public let path: String?
 
@@ -40,7 +40,7 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
     public let contentType: String?
 
     ///
-    /// Creation date.
+    /// Creation date, which is the start of 1970 when the server does not know it, such as for a file uploaded with this library.
     ///
     public let creation: Date
 
@@ -93,12 +93,12 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
 
     ///
     /// Whether the item is a mount root or not.
-    /// In example: shared folders are a mount root.
+    /// For example, shared folders are mount roots.
     ///
     public let isMountRoot: Bool
 
     ///
-    /// The lock on this item, or `nil` when it is not locked.
+    /// The lock on this item, or `nil` when it is not locked or when this library cannot read what the server tells about the lock, such as one of a kind it does not know.
     ///
     public let lock: Lock?
 
@@ -108,7 +108,9 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
     public let modification: Date
 
     ///
-    /// The name as in the file system.
+    /// The name the server displays for the item, which for the root directory is the identifier of the account.
+    ///
+    /// Take the last component of ``path`` for the name of a local file instead, because nothing keeps a server from sending a name here which leads out of a directory.
     ///
     public let name: String
 
@@ -123,12 +125,12 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
     public let owner: User
 
     ///
-    /// The remote path of the item relative to the user's root directory.
+    /// The remote path of the item relative to the user's root directory, with a leading slash, e.g. `"/Documents/Example.md"`, and for a directory with a trailing one as well, e.g. `"/Documents/"`.
     ///
     public let path: String
 
     ///
-    /// A collection of letters with specific semantics for each.
+    /// What the account may do with the item, and whether the item is shared with the account or mounted.
     ///
     public let permissions: Set<Permission>
 

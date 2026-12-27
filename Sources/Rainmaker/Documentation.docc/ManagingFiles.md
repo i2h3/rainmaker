@@ -6,7 +6,9 @@ Browse, download, upload and reorganize the files of an account over WebDAV, and
 
 ``Server/download(_:to:force:)`` and ``Server/upload(_:to:force:chunkSize:)`` transfer a file or the content of a folder.
 Unless they are forced, they overwrite and delete nothing.
-A forced transfer of a folder deletes everything in the destination which the source does not contain, while a newer file in the destination is kept, and a single file never takes the place of a folder.
+A forced transfer of a folder deletes everything in the destination which the source does not contain, however new it is.
+A file which is on both sides is overwritten when it changed, unless the one in the destination is newer.
+A single file never takes the place of a folder.
 When somebody else changes, deletes or adds a file on the server while its local counterpart is being uploaded, it stays as they left it, and the upload ends with ``RainmakerError/destinationChanged(_:)``, or without force with ``RainmakerError/fileAlreadyExists(_:)``.
 Symbolic links stand for what they lead to, and a folder with names the local volume takes for the same one, such as `Photo.jpg` and `photo.jpg`, is not downloaded.
 
@@ -18,8 +20,12 @@ Give the server as long as the upload itself allows it, which is up to 30 minute
 When the size is neither the old one nor the one of the uploaded file by then, the server holds only the beginning of the latter, or a version somebody else has saved meanwhile. If it is cut off, delete it with ``Server/delete(_:)`` before uploading the file again, because its date counts as newer and even a forced upload skips it without an error.
 The error does not name the file, so compare all files with those on the server after the upload of a folder.
 
-Deleted items are kept in a per-account trash bin, from which they can be listed, restored and permanently removed.
-Whether the server offers one is advertised through the ``Trashing`` capability.
+Deleted items go to the trash bin of the account, from which ``Server/restore(_:)-(TrashItem)`` brings back a single one, while ``Server/emptyTrash()`` removes all of them for good.
+Whether the server offers one is advertised through the ``Trashing`` capability. Without one, a deleted item is gone for good.
+
+### Errors
+
+The features of this article report a locked file and an exhausted quota as ``RainmakerError/unexpectedStatus(code:)`` with `423` and `507`, not as ``RainmakerError/locked`` and ``RainmakerError/insufficientStorage``.
 
 ## Topics
 

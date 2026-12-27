@@ -8,7 +8,7 @@ import Foundation
 ///
 /// Every ``ActivityItem`` carries both a flat, already rendered sentence (``ActivityItem/subject`` and ``ActivityItem/message``) and this richer counterpart (``ActivityItem/subjectRich`` and ``ActivityItem/messageRich``). The flat variant is enough to display an activity as plain text, while this one lets a client render the referenced files, users and tags as interactive elements instead of as words.
 ///
-/// The ``template`` contains placeholders in braces, e.g. `"You changed {file}"`, and ``parameters`` maps each placeholder name to the ``ActivityRichObject`` it stands for. Flattening the two back into plain text is ``resolved()``, which reproduces what the server put into ``ActivityItem/subject``.
+/// The ``template`` contains placeholders in braces, e.g. `"You changed {file}"`, and ``parameters`` maps each placeholder name to the ``ActivityRichObject`` it stands for. Flattening the two back into plain text is ``resolved()``.
 ///
 /// The server advertises whether it supports this at all under the ``Activity`` capability's `"rich-strings"` entry.
 ///
@@ -30,7 +30,8 @@ public struct ActivityRichText: Model, Hashable, Decodable, CustomStringConverti
     ///
     /// Flatten this into plain text by replacing every placeholder with the name of the object it refers to.
     ///
-    /// This mirrors what the server itself does when it derives ``ActivityItem/subject`` from ``ActivityItem/subjectRich``, so the result of calling this on ``ActivityItem/subjectRich`` equals ``ActivityItem/subject``. It is useful for clients which want to render the rich variant selectively and fall back to text elsewhere.
+    /// The result can differ from ``ActivityItem/subject``: there the server puts an `@` in front of the name of a user and writes the path of a file where this writes its name, and an app can word the flat sentence on its own.
+    /// It is useful for clients which want to render the rich variant selectively and fall back to text elsewhere.
     ///
     /// The template is scanned exactly once and substituted text is never revisited, so a name which happens to look like a placeholder itself is inserted literally instead of being expanded again. Object names are chosen by whoever created the file, the calendar or the tag an activity is about, which makes that reachable rather than theoretical. A placeholder without a matching parameter is left in place verbatim.
     ///

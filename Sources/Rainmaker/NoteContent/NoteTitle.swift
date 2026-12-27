@@ -4,7 +4,8 @@
 ///
 /// The rules by which the notes app turns a note's content or a typed title into the ``Note/title`` it gives the note, for a client which wants to know that title before or without asking the server.
 ///
-/// The title of a note is the name of its file without the extension, so the notes app sanitizes every title it is given, and the notes API of version 1 never derives one from the content: a client which wants the title the web interface would show for some text, for example a Shortcuts action creating a note from text, derives it through ``derive(fromContent:)`` and passes it to ``Server/createNote(title:category:content:modification:isFavorite:)`` or ``Server/updateNote(_:title:category:content:modification:isFavorite:ifMatching:)``.
+/// The title of a note is the name of its file without the extension, so the notes app sanitizes every title it is given.
+/// The notes API of version 1 never derives a title from the content. A client which wants the title the web interface would show for some text, for example a Shortcuts action creating a note from text, derives it through ``derive(fromContent:)`` and passes it to ``Server/createNote(title:category:content:modification:isFavorite:)`` or ``Server/updateNote(_:title:category:content:modification:isFavorite:ifMatching:)``.
 /// Both functions are pure, so they need neither a ``Server`` nor a connection, and they can run on any thread.
 ///
 /// They predict the server's result, but they do not replace it, and a caller still adopts the ``Note/title`` the server returns:
@@ -54,7 +55,7 @@ public enum NoteTitle {
     ///
     /// - Parameter title: The title to sanitize.
     ///
-    /// - Returns: The sanitized title, or an empty string when nothing remains of it or it is `"0"`, which the notes app treats as empty, in both of which cases the server uses its localized default title such as "New note" instead.
+    /// - Returns: The sanitized title, or an empty string when nothing remains of it, in which case the server uses its localized default title such as "New note" instead. A title of `"0"` becomes an empty string as well, because releases of the notes app before 6.1.1 treat it as empty, while newer ones keep it.
     ///
     public static func sanitize(_ title: String) -> String {
         let sanitized = NoteNameSanitizer.sanitize(Array(title.unicodeScalars))

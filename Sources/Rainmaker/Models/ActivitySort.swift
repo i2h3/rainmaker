@@ -17,5 +17,7 @@ public enum ActivitySort: String, Sendable, CaseIterable {
     ///
     /// Return the oldest activities first and page forwards towards the present.
     ///
+    /// Some releases, such as Nextcloud 35.0.4, return the activities of such a page newest first and report the oldest of them as ``ActivityPage/lastGiven``, so paging with it advances by a single activity. Continue after the highest ``ActivityItem/id`` of the page instead, which works on every release.
+    ///
     case oldestFirst = "asc"
 }

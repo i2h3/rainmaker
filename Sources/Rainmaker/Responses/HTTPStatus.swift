@@ -278,7 +278,7 @@ enum HTTPStatus: Int, RawRepresentable, CustomStringConvertible {
             case .notAcceptable:
                 "Not acceptable"
             case .proxyAuthenticationRequired:
-                "Proxy authentication requred"
+                "Proxy authentication required"
             case .requestTimeout:
                 "Request time-out"
             case .conflict:

@@ -8,34 +8,34 @@ import Foundation
 ///
 /// This is the ``Collective/level`` of a collective as listed by ``Server/collectives()``, and it says what the authenticated user is allowed to do with it beyond what ``Collective/canEdit``, ``Collective/canShare`` and ``Collective/canLeave`` already answer directly.
 ///
-/// The levels are those of the Teams app a collective is backed by, whose raw values are neither consecutive nor self-explanatory, which is why they are modelled as cases rather than surfaced as the plain number the server sends.
+/// The levels are those of the Teams app a collective is backed by, whose raw values are neither consecutive nor self-explanatory, which is why they are modeled as cases rather than surfaced as the plain number the server sends.
 ///
 /// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
 ///
 @nonexhaustive
 public enum MembershipLevel: Model, Hashable, Decodable {
     ///
-    /// No membership at all, equalling the raw representation as `0`.
+    /// No membership at all, with the raw value `0`.
     ///
     case none
 
     ///
-    /// An ordinary member, equalling the raw representation as `1`.
+    /// An ordinary member, with the raw value `1`.
     ///
     case member
 
     ///
-    /// A moderator, equalling the raw representation as `4`.
+    /// A moderator, with the raw value `4`.
     ///
     case moderator
 
     ///
-    /// An administrator, equalling the raw representation as `8`.
+    /// An administrator, with the raw value `8`.
     ///
     case admin
 
     ///
-    /// The owner, equalling the raw representation as `9`.
+    /// The owner, with the raw value `9`.
     ///
     case owner
 

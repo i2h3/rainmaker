@@ -7,7 +7,7 @@ public extension Server {
     ///
     /// Upload a local file for Nextcloud Assistant, such as the recording of a voice message, and return the identifier to attach it to a message with.
     ///
-    /// The file lands in the folder `Assistant` of the user's files, below a name the server prefixes with the date and time, and stays there: neither Assistant nor deleting the session removes it. It counts towards the user's quota.
+    /// The file lands in Assistant's folder in the user's files, by default `Assistant`, below a name the server prefixes with the date and time, and stays there: neither Assistant nor deleting the session removes it. It counts towards the user's quota.
     ///
     /// The body is staged in a temporary file which is sent through an upload task and removed when the call ends.
     ///
@@ -87,8 +87,8 @@ public extension Server {
     ///
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
-    ///     - ``RainmakerError/notFound`` when the file is gone or not the user's, or when an attachment of Assistant has no task to download it through.
-    ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a file is at `destination` and `force` is `false`.
+    ///     - ``RainmakerError/notFound`` when the file is gone or not the user's, when an attachment of Assistant has no task to download it through, or when the Assistant app is not available on the server.
+    ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a file is at `destination` and `force` is `false`, or when a directory is there, whether `force` is set or not.
     ///     - ``RainmakerError/appUnavailable(app:)`` when the account may not use the Assistant app.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response.
     ///     - Any other error that might occur during the download or while moving the file into place.

@@ -12,13 +12,13 @@ import Foundation
 ///
 /// Only ``token`` addresses a conversation in the server's API. ``id`` is a plain number unique per server and is what makes this type `Identifiable`, but every other Talk endpoint takes the token in its path instead.
 ///
-/// The server sends far more about a conversation than is modelled here, because this type exists to list conversations and to address them, while calling and moderating are out of scope. The last message is modelled as ``lastMessage``, and the latest messages are loaded through ``Server/messages(ofConversation:limit:)``. The read markers (`lastReadMessage`, `lastCommonReadMessage`), the permission bit fields (`permissions`, `attendeePermissions`, `defaultPermissions`, `callPermissions`), the attendee and session details (`attendeeId`, `actorId`, `actorType`, `sessionId`, `lastPing`), the call state (`hasCall`, `callFlag`, `callStartTime`, `callRecording`, `canStartCall`), `isCustomAvatar`, the lobby, breakout room, message expiration, SIP and federation fields as well as `name`, `description`, `listable`, `notificationLevel`, `participantType`, `hasPassword`, `isFavorite`, `isArchived`, `isImportant`, `isSensitive` and `tagIds` are intentionally not modelled, as calling and moderating are out of scope. A client needing any of them can build its own request with ``Server/makeOCSRequest(for:method:queryItems:)``.
+/// The server sends far more about a conversation than is modeled here, because this type exists to list conversations and to address them, while calling and moderating are out of scope. The last message is modeled as ``lastMessage``, and the latest messages are loaded through ``Server/messages(ofConversation:limit:)``. The read markers (`lastReadMessage`, `lastCommonReadMessage`), the permission bit fields (`permissions`, `attendeePermissions`, `defaultPermissions`, `callPermissions`), the attendee and session details (`attendeeId`, `actorId`, `actorType`, `sessionId`, `lastPing`), the call state (`hasCall`, `callFlag`, `callStartTime`, `callRecording`, `canStartCall`), `isCustomAvatar`, the lobby, breakout room, message expiration, SIP and federation fields as well as `name`, `description`, `listable`, `notificationLevel`, `participantType`, `hasPassword`, `isFavorite`, `isArchived`, `isImportant`, `isSensitive` and `tagIds` are intentionally not modeled, as calling and moderating are out of scope. A client needing any of them can build its own request with ``Server/makeOCSRequest(for:method:queryItems:)``.
 ///
 public struct Conversation: Model, Hashable, Identifiable, CustomStringConvertible, CustomDebugStringConvertible, Decodable {
     ///
     /// The server-assigned identifier of the conversation, unique per server.
     ///
-    /// This is not what addresses a conversation in the server's API; ``token`` is. It is modelled all the same because it is what makes a conversation `Identifiable` and what a client can key its own storage by.
+    /// This is not what addresses a conversation in the server's API; ``token`` is. It is modeled all the same because it is what makes a conversation `Identifiable` and what a client can key its own storage by.
     ///
     public let id: Int
 
@@ -104,7 +104,7 @@ public struct Conversation: Model, Hashable, Identifiable, CustomStringConvertib
     ///
     /// Decode a conversation from the server's payload.
     ///
-    /// Every modelled field but ``lastMessage`` is required: the listing endpoint and the endpoint ``Server/createConversation(with:)`` uses declare all of them for every server version this library supports, so a missing one means a response this type cannot describe. ``lastMessage`` is decoded only when it is a complete message; the server leaves the field out when there is no message or the account may not see it. Whatever else the payload carries is ignored, which is what lets one client read the conversations of servers running different releases of the Talk app.
+    /// Every modeled field but ``lastMessage`` is required: the listing endpoint and the endpoint ``Server/createConversation(with:)`` uses declare all of them for every server version this library supports, so a missing one means a response this type cannot describe. ``lastMessage`` is decoded only when it is a complete message; the server leaves the field out when there is no message or the account may not see it. Whatever else the payload carries is ignored, which is what lets one client read the conversations of servers running different releases of the Talk app.
     ///
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)

@@ -8,7 +8,7 @@ import Foundation
 ///
 /// Notifications are listed through ``Server/notifications()``. Whether the notifications app which provides them is available at all can be checked in advance via the ``Notifications`` capability, e.g. `try await capabilities().contains(Notifications.self)`.
 ///
-/// This models the stable, human-readable fields of a notification. The rich-text variants (`subjectRich`, `messageRich` and their parameters) and the interactive `actions` returned by the server are intentionally not modelled yet, as acting on notifications is out of scope.
+/// This models the stable, human-readable fields of a notification. The rich-text variants (`subjectRich`, `messageRich` and their parameters) and the interactive `actions` returned by the server are intentionally not modeled, because acting on notifications is out of scope.
 ///
 public struct NotificationItem: Model, Hashable, Identifiable, CustomStringConvertible, CustomDebugStringConvertible, Decodable {
     ///
@@ -24,7 +24,7 @@ public struct NotificationItem: Model, Hashable, Identifiable, CustomStringConve
     public let app: String
 
     ///
-    /// The name of the user the notification is addressed to.
+    /// The identifier of the user the notification is addressed to, which is not necessarily the name the account logs in with.
     ///
     public let user: String
 

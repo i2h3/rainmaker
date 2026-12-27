@@ -8,45 +8,45 @@ import Foundation
 ///
 /// This is the ``Conversation/type`` of a conversation as listed by ``Server/conversations()``, and it is what tells a conversation between two people apart from a group, from a public link conversation, and from the ones the server maintains on its own.
 ///
-/// The kinds are those of the Talk app, whose raw values are neither consecutive nor self-explanatory, which is why they are modelled as cases rather than surfaced as the plain number the server sends.
+/// The kinds are those of the Talk app, whose raw values are neither consecutive nor self-explanatory, which is why they are modeled as cases rather than surfaced as the plain number the server sends.
 ///
 /// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
 ///
 @nonexhaustive
 public enum ConversationType: Model, Hashable, Decodable {
     ///
-    /// A conversation between the authenticated user and exactly one other person, equalling the raw representation as `1`.
+    /// A conversation between the authenticated user and exactly one other person, with the raw value `1`.
     ///
     /// Such a conversation is named by the server rather than by its participants, so its ``Conversation/displayName`` carries the other person's name.
     ///
     case oneToOne
 
     ///
-    /// A conversation between a group of people, equalling the raw representation as `2`.
+    /// A conversation between a group of people, with the raw value `2`.
     ///
     case group
 
     ///
-    /// A conversation which can be joined through a public link, equalling the raw representation as `3`.
+    /// A conversation which can be joined through a public link, with the raw value `3`.
     ///
     /// The case is not named `public` because that is a Swift keyword, and a name needing backticks at every declaration is worse than a slightly longer one.
     ///
     case publicConversation
 
     ///
-    /// The conversation the Talk app keeps its own release notes in, equalling the raw representation as `4`.
+    /// The conversation the Talk app keeps its own release notes in, with the raw value `4`.
     ///
     /// Every account has one, it is read only, and it is created without the user asking for it, which is why a client presenting a conversation list may well want to leave it out.
     ///
     case changelog
 
     ///
-    /// What is left of a ``oneToOne`` conversation after the other person's account was removed, equalling the raw representation as `5`.
+    /// What is left of a ``oneToOne`` conversation after the other person's account was removed, with the raw value `5`.
     ///
     case formerOneToOne
 
     ///
-    /// The conversation an account has with itself, equalling the raw representation as `6`.
+    /// The conversation an account has with itself, with the raw value `6`.
     ///
     /// The server creates it on demand and identifies it through the `note_to_self` object type.
     ///

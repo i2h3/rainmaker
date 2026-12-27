@@ -15,21 +15,21 @@ import Foundation
 @nonexhaustive
 public enum NoteMode: String, Model, Hashable, CaseIterable {
     ///
-    /// Notes open in the rich text editor of the Nextcloud Text app, equalling the raw representation as `"rich"`.
+    /// Notes open in the rich text editor of the Nextcloud Text app, with the raw value `"rich"`.
     ///
     /// The notes app offers this mode only when the Text app is enabled, and then it is also the default.
     ///
     case rich
 
     ///
-    /// Notes open in the notes app's own plain Markdown editor, equalling the raw representation as `"edit"`.
+    /// Notes open in the notes app's own plain Markdown editor, with the raw value `"edit"`.
     ///
     /// This is the default when the Text app is not enabled.
     ///
     case edit
 
     ///
-    /// Notes open as rendered Markdown which is not editable until the user switches to editing, equalling the raw representation as `"preview"`.
+    /// Notes open as rendered Markdown which is not editable until the user switches to editing, with the raw value `"preview"`.
     ///
     case preview
 }

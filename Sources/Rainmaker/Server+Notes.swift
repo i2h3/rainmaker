@@ -9,7 +9,7 @@ public extension Server {
     ///
     /// Notes are provided by the server's notes app which, unlike most of what this library covers, is not part of a Nextcloud installation and has to be installed separately. Whether it is available can be checked in advance via the ``Notes`` capability, e.g. `try await capabilities().contains(Notes.self)`. When the app is unavailable the underlying endpoint does not exist and this call throws ``RainmakerError/appUnavailable(app:)`` for `"notes"`.
     ///
-    /// The very same error is what a server causes whose `index.php` routing is disabled or whose reverse proxy swallows the route, so those causes cannot be told apart from the response alone. It is deliberately not ``RainmakerError/notFound``, which the notes features reserve for a note or an attachment that does not exist, so that a client keeping its own copy never takes a missing app for an account without notes. The one exception is the retrieval of an attachment through ``attachment(at:ofNote:)`` and ``downloadAttachment(at:ofNote:to:force:)``, which reports every failure including an absent app as ``RainmakerError/notFound``, see there.
+    /// The very same error is what a server causes whose `index.php` routing is disabled or whose reverse proxy swallows the route, so those causes cannot be told apart from the response alone. It is deliberately not ``RainmakerError/notFound``, which the notes features reserve for a note or an attachment that does not exist, so that a client keeping its own copy never takes a missing app for an account without notes. The one exception is the retrieval of an attachment through ``attachment(at:ofNote:)`` and ``downloadAttachment(at:ofNote:to:force:)``, which reports an absent app as ``RainmakerError/notFound`` as well, see there.
     ///
     /// An app which is installed but older than ``Notes/minimumAPIVersion`` is reported separately, as ``RainmakerError/unsupportedAPIVersion(app:required:advertised:)``. That requirement is checked on every response, because the notes API advertises the versions it serves in a header of its own, and it can be checked in advance through ``Notes/isSupported``.
     ///
@@ -77,7 +77,7 @@ public extension Server {
     ///
     /// The request carries the entity tag in its `If-None-Match` header. When the server would answer exactly what it answered when it handed out that tag, it responds with an empty `304 Not Modified` instead, which this returns as `nil`. That spares a frequently polling client the transfer of the identifiers of every note while nothing changed.
     ///
-    /// Pass the ``NoteChanges/entityTag`` and the ``NoteChanges/lastModified`` of the previous result. The server computes the tag from the body it would send rather than from the moment, so the tag matches whenever the body would be the same, which is the case while no note changed, none was added and none was deleted. The first call after a result carrying notes in full still receives a complete response, because it now reduces those notes to their identifiers, while every further call answers `nil` until something changes. A tag which does not match simply results in a complete response as ``notes(changedSince:)`` would return it. A tag with or without quotes and with a `W/` prefix is accepted alike.
+    /// Pass the ``NoteChanges/entityTag`` and the ``NoteChanges/lastModified`` of the previous result. The server computes the tag from the body it would send rather than from the moment, so the tag matches whenever the body would be the same, which is the case while no note changed, none was added and none was deleted. A call after a result carrying notes in full may still receive a complete response although nothing changed, because the server then reduces those notes to their identifiers, while a call after a result carrying only identifiers answers `nil` until something changes. A tag which does not match simply results in a complete response as ``notes(changedSince:)`` would return it. A tag with or without quotes and with a `W/` prefix is accepted alike.
     ///
     /// `nil` deliberately differs from an empty ``NoteChanges``, which would claim that the account has no notes at all and make a client keeping its own copy delete them. On `nil`, keep the previous `changedSince` and entity tag for the next call. That never skips a change, because the server keeps every note which changed in the very second the moment names.
     ///
@@ -146,7 +146,7 @@ public extension Server {
     ///
     /// This is to a chunked pass what ``notes(changedSince:ifChangedFrom:)`` is to a single response: the request carries the entity tag in its `If-None-Match` header, and the server answers with an empty `304 Not Modified` instead of the chunk when it would send exactly what it sent when it handed out that tag, which this returns as `nil`.
     ///
-    /// Pass the ``NoteChanges/entityTag`` and the ``NoteChanges/lastModified`` of the last chunk of the previous pass. While no note changed, the first chunk sends no note in full and therefore already is the last one, listing nothing but identifiers, so its tag does not depend on the chunk size and matches that of a response to ``notes(changedSince:)`` as well. As with the single response, the first call after a pass which sent notes in full still receives a complete chunk, while every further call answers `nil` until something changes. When a chunk arrives which is not the last one, continue the pass with ``notes(changedSince:chunkSize:continuingAfter:)``.
+    /// Pass the ``NoteChanges/entityTag`` and the ``NoteChanges/lastModified`` of the last chunk of the previous pass. When the server has no note to send in full, the first chunk already is the last one and lists nothing but identifiers, so its tag does not depend on the chunk size and matches that of a response to ``notes(changedSince:)`` as well. A pass after one which sent notes in full may still receive chunks although nothing changed, while a pass after one which sent only identifiers answers `nil` until something changes. When a chunk arrives which is not the last one, continue the pass with ``notes(changedSince:chunkSize:continuingAfter:)``.
     ///
     /// There is no conditional variant for the chunks after the first, because each of them is only requested when the first one announced that changes are pending.
     ///
@@ -344,7 +344,7 @@ public extension Server {
     ///
     /// Retrieve every chunk of one pass over the notes of the authenticated user which changed since a given moment without their text, in order, as a stream.
     ///
-    /// Each element is the result of one call to ``noteSummaries(changedSince:chunkSize:continuingAfter:)``, the first without a cursor and every further one with the ``NoteSummaryChanges/chunkCursor`` of the element before, and the stream finishes after the element which ``NoteSummaryChanges/isComplete``. It behaves exactly as ``noteChunks(changedSince:chunkSize:)`` does in every other respect: a chunk is only requested when the consumer asks for the next element and within the consumer's task, so cancelling that task cancels the request in flight, a cancellation between two chunks ends the stream without requesting another one, and the stream finishes by throwing the first error a request throws, including ``RainmakerError/credentialsRequired`` before anything is sent when no credentials are set.
+    /// Each element is the result of one call to ``noteSummaries(changedSince:chunkSize:continuingAfter:)``, the first without a cursor and every further one with the ``NoteSummaryChanges/chunkCursor`` of the element before. The stream finishes after the element which ``NoteSummaryChanges/isComplete``. In every other respect it behaves exactly as ``noteChunks(changedSince:chunkSize:)`` does, also when the task is cancelled, and throws the same errors, including ``RainmakerError/credentialsRequired`` before anything is sent when no credentials are set.
     ///
     /// ```swift
     /// var lastChunk: NoteSummaryChanges?
@@ -461,7 +461,7 @@ public extension Server {
     ///
     /// Create a note for the authenticated user and return it as the server stored it.
     ///
-    /// The server creates the note's file in the account's notes folder, see ``NotesSettings/notesPath``, below the folder `category` names, and returns the new note with the ``Note/id`` and ``Note/entityTag`` it assigned. This is a standalone call which needs nothing but credentials, so it suits a single action such as one of Shortcuts as well as a client keeping its own copy of the notes.
+    /// The server creates the note's file in the account's notes folder, see ``NotesSettings/notesPath``, below the folder `category` names, and returns the new note with the ``Note/id`` and ``Note/entityTag`` it assigned. This is a standalone call which needs nothing but credentials, so it suits a Shortcuts action as well as a client keeping its own copy of the notes.
     ///
     /// The title and the category become a file name and a folder, so the server sanitizes both, and a caller has to adopt the ``Note/title``, ``Note/category`` and ``Note/path`` of the result rather than assume what it asked for:
     ///
@@ -469,7 +469,7 @@ public extension Server {
     /// - Only the first line of the title is kept, any other white space becomes a plain space, and the title is cut off after 100 characters.
     /// - A title which ends up empty becomes the notes app's default title, "New note" localized to the account's language.
     /// - When the category already holds a note of that title, the server appends a number such as `" (2)"` rather than overwrite it.
-    /// - Each component of the category, which `/` delimits, is sanitized like the title and empty components are dropped, and the folders it names are created as needed.
+    /// - Each component of the category, which `/` delimits, loses the same characters, leading dots and surrounding white space, but it is neither cut to its first line nor cut off after 100 characters. Components which end up empty are dropped, and missing folders of the category are created.
     ///
     /// The title is never derived from the content, which only an outdated version of the notes API did. To give a note the title the notes app's web interface would derive from its text, pass what ``NoteTitle/derive(fromContent:)`` returns as `title`, and to learn beforehand which title and category the server will settle on, see ``NoteTitle/sanitize(_:)`` and ``NoteCategory/sanitize(_:)``.
     ///
@@ -516,15 +516,15 @@ public extension Server {
     ///
     /// Change a note of the authenticated user and return it as the server stored it, optionally only if it is still the one a given entity tag was taken from.
     ///
-    /// Only the values which are given are sent, and the server leaves everything else of the note as it is. A value equal to the one the note already has changes nothing, and a call which gives no value at all returns the note as ``note(_:)`` would. This is a standalone call which needs nothing but credentials and the note's identifier, so it suits a single action such as one of Shortcuts as well as a client keeping its own copy of the notes.
+    /// Only the values which are given are sent, and the server leaves everything else of the note as it is. A value equal to the one the note already has changes nothing, and a call which gives no value at all returns the note as ``note(_:)`` would. This is a standalone call which needs nothing but credentials and the note's identifier, so it suits a Shortcuts action as well as a client keeping its own copy of the notes.
     ///
     /// When `entityTag` is given, the request carries it in its `If-Match` header and the server only changes the note while that is still its ``Note/entityTag``. Otherwise it changes nothing and the call throws ``RainmakerError/noteConflict(current:)``, which carries the note as the server has it now, content and entity tag included. That is what lets a caller resolve the conflict without a further request: apply its change to the current note again, for example append its text to the current ``Note/content`` rather than replace it, and retry with the current note's entity tag. Without an entity tag, the change applies to whatever the note is by then, so the last writer wins. A tag with or without quotes and with a `W/` prefix is accepted alike.
     ///
-    /// The server applies the values one after the other, in the order content, modification, title and category, and favorite, each as a write of its own, so a change is not atomic. When a later step fails, for example because the file is locked or because a title cannot be used as a file name, the earlier steps remain applied, and the error does not say which. Retrieve the note through ``note(_:)`` after an error to learn what it is now.
+    /// The server applies the values one after the other, in the order content, modification, title and category, and favorite, each as a write of its own, so a change is not atomic. When a later step fails, for example because the file is locked or because a title cannot be used as a file name, the earlier steps remain applied, and the error does not say which. The server starts over while a file is locked. When it has already written the new content by then and `entityTag` is given, the call ends in ``RainmakerError/noteConflict(current:)`` although nobody else changed the note, and the note this carries holds the new content. Retrieve the note through ``note(_:)`` after an error to learn what it is now.
     ///
     /// - A new ``Note/content`` replaces the text of the note.
     /// - A `modification` is stamped onto the note's file after the content was written, so sending it along with the content keeps the moment the caller wrote the text at, while new content without it is stamped with the moment the server wrote it. A moment up to 86400 seconds after the Unix epoch is left out as if it was not given.
-    /// - A new title renames the note's file and a new category moves it to the matching folder, both sanitized as ``createNote(title:category:content:modification:isFavorite:)`` describes, so a caller has to adopt the ``Note/title``, ``Note/category`` and ``Note/path`` of the result. An empty category moves the note out of every category. The note keeps its ``Note/id`` either way, and on releases of the notes app which keep attachments per note, see ``Notes/storesAttachmentsPerNote``, its `.attachments.<id>` folder moves along. A category folder left empty is removed.
+    /// - A new title renames the note's file and a new category moves it to the matching folder, both sanitized as ``createNote(title:category:content:modification:isFavorite:)`` describes, so a caller has to adopt the ``Note/title``, ``Note/category`` and ``Note/path`` of the result. An empty category moves the note out of every category. The note keeps its ``Note/id`` either way, and on releases of the notes app which keep attachments per note, see ``Notes/storesAttachmentsPerNote``, its `.attachments.<id>` folder moves along. Attachments right next to the note, which is where older releases store them, stay in the former folder, so the references to them in the note's text break. A category folder left empty is removed.
     /// - ``Note/isFavorite`` is not stored in the note's file but with the account's favorites, so changing nothing else needs no permission to write the note and works on a note which ``Note/isReadOnly`` as well. It changes the note's entity tag all the same.
     ///
     /// Every other change of a note which is read-only for the authenticated user, for example one shared without write access, is refused with ``RainmakerError/readOnly``.
@@ -545,7 +545,7 @@ public extension Server {
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the account has no note with this identifier.
-    ///     - ``RainmakerError/noteConflict(current:)`` when `entityTag` is given but the note changed on the server since, in which case nothing was changed.
+    ///     - ``RainmakerError/noteConflict(current:)`` when `entityTag` is given but no longer matches the note. Nothing was changed then, unless the server started over because of a lock, see above.
     ///     - ``RainmakerError/readOnly`` when the note cannot be written by the authenticated user.
     ///     - ``RainmakerError/insufficientStorage`` when the account's quota leaves no room for the new content.
     ///     - ``RainmakerError/locked`` when the note's file is locked, after the server already retried for several seconds.
@@ -575,7 +575,7 @@ public extension Server {
     ///
     /// Delete a note of the authenticated user.
     ///
-    /// The server deletes the note's file like any other file deleted on the server, which puts it into the trash bin when the server keeps one, and it removes the category folder the note leaves empty. On releases of the notes app which keep attachments per note, see ``Notes/storesAttachmentsPerNote``, it deletes the note's `.attachments.<id>` folder along with it, while older releases leave the attachments where they are. This is a standalone call which needs nothing but credentials and the note's identifier, so it suits a single action such as one of Shortcuts as well as a client keeping its own copy of the notes.
+    /// The server deletes the note's file like any other file deleted on the server, which puts it into the trash bin when the server keeps one, and it removes the category folder the note leaves empty. On releases of the notes app which keep attachments per note, see ``Notes/storesAttachmentsPerNote``, it deletes the note's `.attachments.<id>` folder along with it, while older releases leave the attachments where they are. It deletes that folder before the note's file, so after an error such as ``RainmakerError/locked`` the note can still exist without its attachments. This is a standalone call which needs nothing but credentials and the note's identifier, so it suits a Shortcuts action as well as a client keeping its own copy of the notes.
     ///
     /// A note which does not exist is reported as ``RainmakerError/notFound``, which a caller deleting a note can take as the note being gone already, for example when it retries a deletion whose response was lost. An absent notes app is reported as ``RainmakerError/appUnavailable(app:)`` instead, as with ``notes()``.
     ///
@@ -589,7 +589,8 @@ public extension Server {
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the account has no note with this identifier.
-    ///     - ``RainmakerError/readOnly`` when the note cannot be deleted by the authenticated user.
+    ///     - ``RainmakerError/readOnly`` when the note cannot be changed by the authenticated user.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` with `500` when the authenticated user can change the note but not delete it, for example in a folder which is shared without the permission to delete.
     ///     - ``RainmakerError/locked`` when the note's file is locked, after the server already retried for several seconds.
     ///     - ``RainmakerError/appUnavailable(app:)`` when the notes app is not available on the server.
     ///     - ``RainmakerError/unsupportedAPIVersion(app:required:advertised:)`` when it is available but older than ``Notes/minimumAPIVersion``. An outdated release still performs this change before its answer reveals the version, so when this error is thrown the note has already been deleted. Check ``Notes/isSupported`` first to avoid that.
@@ -612,9 +613,9 @@ public extension Server {
     ///
     /// The path is relative to the folder of the note's category, which is the folder the note's file is in. It is what ``addAttachment(_:toNote:fileName:)-(URL,Int,String?)`` returned, or what the note's text references, after percent-decoding the reference. The server reads `\` as `/`, skips empty components and resolves `..` as a step up, but never above the notes folder, so a path reaches every file in the notes folder and nothing outside of it. Attachments uploaded through the notes app land in a folder named `.attachments.<id>` next to the note on releases which keep them per note, see ``Notes/storesAttachmentsPerNote``, and right next to the note on older releases. ``NoteAttachmentReference/decode(_:)`` turns a reference in the note's text into such a path, and ``NoteAttachmentPath/resolve(_:relativeTo:)`` tells which file in the notes folder the server resolves it to.
     ///
-    /// This is a standalone call which needs nothing but credentials, the note's identifier and the path, so it suits a single action such as one of Shortcuts as well as a client keeping its own copy of the notes. It runs within the calling task, so cancelling that task cancels the request. The whole file is held in memory, so a large file or a process with little memory to spare, such as an extension, is better served by ``downloadAttachment(at:ofNote:to:force:)``, which writes it to a local file instead.
+    /// This is a standalone call which needs nothing but credentials, the note's identifier and the path, so it suits a Shortcuts action as well as a client keeping its own copy of the notes. It runs within the calling task, so cancelling that task cancels the request. The whole file is held in memory, so a large file or a process with little memory to spare, such as an extension, is better served by ``downloadAttachment(at:ofNote:to:force:)``, which writes it to a local file instead.
     ///
-    /// Unlike every other notes feature, the notes app answers this request without its version header and reports every failure the same way, with `404`: a note which does not exist, a path which names nothing (or, since release 6.1.0, a folder), and a file it cannot read. Releases older than 6.1.0 (see ``Notes/storesAttachmentsPerNote``) fail on a path naming a folder, an empty path included, with an internal error, which is reported as ``RainmakerError/unexpectedStatus(code:)`` with `500`. An absent notes app answers `404` as well, so all of these are reported as ``RainmakerError/notFound`` and cannot be told apart, which is why the ``Notes`` capability is the way to learn whether the app is there. A release of the notes app older than ``Notes/minimumAPIVersion`` does not know the path at all and answers with its version header, which is reported as ``RainmakerError/unsupportedAPIVersion(app:required:advertised:)``.
+    /// Unlike every other notes feature, the notes app answers this request without its version header and reports every failure the same way, with `404`: a note which does not exist, a path which names nothing (or, since release 6.0.2, a folder), and a file it cannot read. Releases older than 6.0.2 fail on a path naming a folder, an empty path included, with an internal error, which is reported as ``RainmakerError/unexpectedStatus(code:)`` with `500`. An absent notes app answers `404` as well, so all of these are reported as ``RainmakerError/notFound`` and cannot be told apart, which is why the ``Notes`` capability is the way to learn whether the app is there. A release of the notes app older than ``Notes/minimumAPIVersion`` does not know the path at all and answers with its version header, which is reported as ``RainmakerError/unsupportedAPIVersion(app:required:advertised:)``.
     ///
     /// The request bypasses the local HTTP cache, because the server allows caching an attachment for an hour while it sends neither an entity tag nor a modification moment which a later request could be made conditional on. Keep what this returns in a store of your own instead, keyed by server, account, note and path. Bypassing the cache does not keep the session from storing the response in its `URLCache` though, which a session whose configuration keeps one on disk does, and a session shared by several accounts should not keep one at all. See ``init(address:password:user:session:webSocket:userAgent:)`` for a fitting configuration.
     ///
@@ -628,7 +629,7 @@ public extension Server {
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the note or the file does not exist, the file cannot be read, or the notes app is not available on the server.
     ///     - ``RainmakerError/unsupportedAPIVersion(app:required:advertised:)`` when the notes app is older than ``Notes/minimumAPIVersion``.
-    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `500` for a path naming a folder on a release of the notes app older than 6.1.0.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `500` for a path naming a folder on a release of the notes app older than 6.0.2.
     ///     - Any other error that might occur during retrieval.
     ///
     func attachment(at path: String, ofNote noteId: Int) async throws -> NoteAttachment {
@@ -664,7 +665,7 @@ public extension Server {
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a file exists at the destination and `force` is not set, or when the destination is a directory, whether `force` is set or not.
     ///     - ``RainmakerError/notFound`` when the note or the file does not exist, the file cannot be read, or the notes app is not available on the server.
     ///     - ``RainmakerError/unsupportedAPIVersion(app:required:advertised:)`` when the notes app is older than ``Notes/minimumAPIVersion``.
-    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `500` for a path naming a folder on a release of the notes app older than 6.1.0.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `500` for a path naming a folder on a release of the notes app older than 6.0.2.
     ///     - Any other error that might occur during retrieval or while putting the file in place.
     ///
     func downloadAttachment(at path: String, ofNote noteId: Int, to destination: URL, force: Bool = false) async throws -> NoteAttachmentFile {
@@ -696,12 +697,12 @@ public extension Server {
     ///
     /// Attach a local file to a note of the authenticated user and return the path the server stored it at.
     ///
-    /// The file is sent as the field `file` of a form, as the web interface of the notes app uploads it. Its body is staged in a temporary file which is copied from `source` through a small buffer and removed again when the call ends, whatever its outcome, so neither the file nor the body is held in memory, while staging temporarily needs free space about the size of the source. The call runs within the calling task, so cancelling that task stops staging the body, which then throws `CancellationError`, or cancels the upload once it is under way. It needs nothing but credentials and the note's identifier, so it suits a single action such as one of Shortcuts as well as a client keeping its own copy of the notes.
+    /// The file is sent as the field `file` of a form, as the web interface of the notes app uploads it. Its body is staged in a temporary file which is copied from `source` through a small buffer and removed again when the call ends, whatever its outcome, so neither the file nor the body is held in memory, while staging temporarily needs free space about the size of the source. The call runs within the calling task, so cancelling that task stops staging the body, which then throws `CancellationError`, or cancels the upload once it is under way. It needs nothing but credentials and the note's identifier, so it suits a Shortcuts action as well as a client keeping its own copy of the notes.
     ///
     /// Where the file ends up and therefore what this returns depends on the release of the notes app, see ``Notes/storesAttachmentsPerNote``:
     ///
     /// - Releases which keep attachments per note store the file in the folder `.attachments.<id>` next to the note under the given name, appending a number such as `" (1)"` before its extension when the name is taken, and return `.attachments.<id>/<name>`. They refuse a name which is not a valid file name on the server with `400`.
-    /// - Older releases store the file right next to the note under a random name of 32 hexadecimal digits followed by a dot and what follows the last dot of the given name, or all of the given name when it has no dot, and return that name.
+    /// - Older releases store the file right next to the note under a random name of 32 hexadecimal digits followed by a dot and what follows the last dot of the given name, or all of the given name when it has no dot, and return that name. Releases before 5.0.0 take only what stands between the first and the second dot, so give them a name with a single dot.
     ///
     /// The server's form handling keeps only what follows the last `/` or `\` of the name, as it does for every uploaded file. The returned path is relative to the folder of the note's category and is what ``attachment(at:ofNote:)``, ``downloadAttachment(at:ofNote:to:force:)`` and ``deleteAttachment(at:ofNote:)`` take.
     ///
@@ -727,7 +728,7 @@ public extension Server {
     ///     - ``RainmakerError/unsupportedAPIVersion(app:required:advertised:)`` when the response does not advertise ``Notes/minimumAPIVersion``.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when a success response does not carry the stored path or does not come from the notes app.
     ///     - `CancellationError` when the calling task is cancelled while the body is staged.
-    ///     - Any other error that might occur while staging or sending the file, such as ``RainmakerError/unexpectedStatus(code:)`` with `400` for a name the server refuses and with `500` for a failure to store the file, for example because the quota is exceeded or the note is shared without permission to change it.
+    ///     - Any other error that might occur while staging or sending the file, such as ``RainmakerError/unexpectedStatus(code:)`` with `400` for a name the server refuses and with `500` for a failure to store the file, for example because the file is empty or larger than the server accepts, the quota is exceeded, or the folder of the note is shared without the permission to create files.
     ///
     func addAttachment(_ source: URL, toNote noteId: Int, fileName: String? = nil) async throws -> String {
         try requireCredentials()
@@ -782,9 +783,9 @@ public extension Server {
     ///
     /// Delete a file attached to a note of the authenticated user.
     ///
-    /// Only releases of the notes app which keep attachments per note offer this, see ``Notes/supportsAttachmentDeletion``, and older releases answer with ``RainmakerError/methodNotAllowed``. Those releases only delete a file in the note's own `.attachments.<id>` folder: of the path, only its last component counts, which names the file in that folder, so a path such as `.attachments.123/Photo.png` and the bare `Photo.png` delete the same file, and no path reaches any other file. A folder left empty is removed as well.
+    /// Only releases of the notes app which keep attachments per note offer this, see ``Notes/supportsAttachmentDeletion``, while older ones answer with ``RainmakerError/methodNotAllowed``. The server only deletes files in the note's own `.attachments.<id>` folder. Only the last component of the path counts and names the file in that folder, so `.attachments.123/Photo.png` and `Photo.png` delete the same file, and no path reaches any other file. A folder left empty is removed as well.
     ///
-    /// Deleting an attachment does not change the note, so a caller removes any reference to it from the note's content through ``updateNote(_:title:category:content:modification:isFavorite:ifMatching:)`` as well. Deleting the note itself deletes all of its attachments along with it on these releases, see ``deleteNote(_:)``. This is a standalone call which needs nothing but credentials, the note's identifier and the path, so it suits a single action such as one of Shortcuts as well.
+    /// Deleting an attachment does not change the note, so a caller removes any reference to it from the note's content through ``updateNote(_:title:category:content:modification:isFavorite:ifMatching:)`` as well. Deleting the note itself deletes its `.attachments.<id>` folder along with it on these releases, see ``deleteNote(_:)``. This is a standalone call which needs nothing but credentials, the note's identifier and the path, so it suits a Shortcuts action as well.
     ///
     /// A file which does not exist is reported as ``RainmakerError/notFound``, which a caller deleting an attachment can take as the attachment being gone already.
     ///
@@ -801,7 +802,7 @@ public extension Server {
     ///     - ``RainmakerError/readOnly`` when the note cannot be changed by the authenticated user.
     ///     - ``RainmakerError/locked`` when the file is locked, after the server already retried for several seconds.
     ///     - ``RainmakerError/appUnavailable(app:)`` when the notes app is not available on the server.
-    ///     - ``RainmakerError/unsupportedAPIVersion(app:required:advertised:)`` when it is available but older than ``Notes/minimumAPIVersion``.
+    ///     - ``RainmakerError/unsupportedAPIVersion(app:required:advertised:)`` when the response does not advertise ``Notes/minimumAPIVersion``.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when a success response does not come from the notes app.
     ///     - Any other error that might occur during the request, such as ``RainmakerError/unexpectedStatus(code:)`` with `400` for a last component which is not a valid file name.
     ///
@@ -819,7 +820,7 @@ public extension Server {
     ///
     /// Look up the settings the notes app keeps for the authenticated user.
     ///
-    /// These say where the app stores notes and which extension it gives a new one, which matters because notes are ordinary files: the folder is not a fixed name but a value derived from the account's locale by default, so anything which wants to reach notes over WebDAV rather than through ``notes()`` has to ask for it rather than assume it. See ``NotesSettings``.
+    /// These say where the app stores notes and which extension it gives a new one, which matters because notes are ordinary files. The folder has no fixed name, because its default is derived from the account's language. Anything which wants to reach notes over WebDAV rather than through ``notes()`` therefore has to ask for the folder rather than assume it. See ``NotesSettings``.
     ///
     /// The same requirement and the same failure modes as ``notes()`` apply, since this is the same app's API.
     ///
@@ -845,7 +846,7 @@ public extension Server {
     ///
     /// Change the settings the notes app keeps for the authenticated user and return them as the server stored them.
     ///
-    /// Only the values which are given are sent, and the server keeps every other setting as it is. A call which gives no value at all changes nothing and returns the settings as ``notesSettings()`` would. This is a standalone call which needs nothing but credentials, so it suits a single action such as one of Shortcuts as well.
+    /// Only the values which are given are sent, and the server keeps every other setting as it is. A call which gives no value at all changes nothing and returns the settings as ``notesSettings()`` would. This is a standalone call which needs nothing but credentials, so it suits a Shortcuts action as well.
     ///
     /// The settings belong to the account rather than to a client, so a change applies to the app's web interface and to every other client of the account alike. The server validates every value and replaces what it cannot use rather than refusing the request, which is why a caller has to adopt the settings this returns rather than assume what it asked for:
     ///
@@ -857,7 +858,7 @@ public extension Server {
     ///
     /// - Changing ``NotesSettings/notesPath`` does not move any note. The notes app looks for notes in the new folder from then on, and creates it when it does not exist yet the next time it is asked for the notes, so the notes in the old folder are no longer listed while those already in the new one are. The ``Notes/notesPath`` the capabilities advertise follows the setting as well.
     /// - Changing ``NotesSettings/showsHiddenFiles`` decides whether notes and categories whose names start with a dot are listed, see there.
-    /// - Changing ``NotesSettings/fileSuffix`` gives the notes created from then on that extension. The app reads files with the extensions `.txt`, `.org`, `.markdown`, `.md` and `.note` as notes whatever the setting, and in addition those with the custom suffix set most recently, so replacing one custom suffix with another one makes the notes of the former disappear from the listings unless their extension is among those. The app only recognizes a custom suffix whose characters after the leading dot are all lower-case and contain no further dot, because it compares the lower-cased last extension of a file name with the suffix as stored; with any other custom suffix, such as `.TXT2` or `.tar.gz`, notes created from then on are neither listed nor found by ``note(_:)``, ``updateNote(_:title:category:content:modification:isFavorite:ifMatching:)`` or ``deleteNote(_:)``, which throw ``RainmakerError/notFound``.
+    /// - Changing ``NotesSettings/fileSuffix`` gives the notes created from then on that extension. The app reads files with the extensions `.txt`, `.org`, `.markdown`, `.md` and `.note` as notes whatever the setting, and in addition those with the custom suffix set most recently, so replacing one custom suffix with another one makes the notes of the former disappear from the listings unless their extension is among those. The app only recognizes a custom suffix without upper-case letters and without a further dot, because it compares the lower-cased last extension of a file name with the suffix as stored. With any other custom suffix which does not end in one of those five extensions, such as `.TXT2` or `.tar.gz`, it does not find the notes created from then on: they are not listed, and ``note(_:)``, ``updateNote(_:title:category:content:modification:isFavorite:ifMatching:)`` and ``deleteNote(_:)`` throw ``RainmakerError/notFound`` for them.
     ///
     /// The notes app keeps ``NotesSettings/showsHiddenFiles`` and ``NotesSettings/loadsRecentNoteOnStartUp`` since release 6.1.0. Older releases ignore them, which the returned settings show by leaving them `nil`.
     ///
@@ -868,7 +869,7 @@ public extension Server {
     ///     - fileSuffix: The file extension to give the notes created from now on, sanitized as described above, or `nil` to keep the current one. Pass a single lower-case extension such as `.txt2`, because the app does not recognize notes with any other custom suffix, see above. Defaults to `nil`.
     ///     - noteMode: The way the web interface is to present a note when it is opened, or `nil` to keep the current one. Defaults to `nil`.
     ///     - showsHiddenFiles: Whether files and folders whose names start with a dot are listed as notes and categories, by the API as well as by the web interface, or `nil` to keep the current setting. Defaults to `nil`.
-    ///     - loadsRecentNoteOnStartUp: Whether the web interface is to open the most recently edited note when it starts, or `nil` to keep the current setting. Defaults to `nil`.
+    ///     - loadsRecentNoteOnStartUp: Whether the web interface is to open the note viewed last when it starts, or `nil` to keep the current setting. Defaults to `nil`.
     ///
     /// - Returns: The notes app's settings for the authenticated user as the server stored them after the change, including the sanitized values.
     ///

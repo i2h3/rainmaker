@@ -6,7 +6,8 @@ import Foundation
 ///
 /// All the necessary information to begin and monitor a client login flow.
 ///
-/// ``Server/login()`` begins a flow and returns this, and ``Server/poll(_:)`` takes it to check whether the user completed the flow, which yields a ``LoginResult``.
+/// ``Server/login()`` begins a flow and returns this.
+/// ``Server/awaitGrant(of:interval:deadline:)`` takes it to wait until the user completed the flow, and ``Server/poll(_:)`` to check that once, and both yield a ``LoginResult``.
 /// A client which keeps a flow across launches, or a test which fakes one, creates it through ``init(endpoint:entry:token:)``.
 ///
 public struct LoginFlow: Model, Hashable {

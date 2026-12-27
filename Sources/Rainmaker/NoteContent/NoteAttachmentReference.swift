@@ -8,7 +8,9 @@ import Foundation
 ///
 /// Adding an attachment through ``Server/addAttachment(_:toNote:fileName:)-(URL,Int,String?)`` does not change the note, it only stores the file and returns its path relative to the folder of the note's category, which releases of the notes app keeping attachments per note, see ``Notes/storesAttachmentsPerNote``, shape like `.attachments.<id>/<name>`.
 /// To embed the file, a caller inserts a reference such as the one ``markdown(alt:path:)`` builds into the note's content and changes the note through ``Server/updateNote(_:title:category:content:modification:isFavorite:ifMatching:)``.
-/// Inserting it matters beyond showing the file: once a Markdown note has been opened in Text, a background job of Text deletes, whenever nobody is editing the note, every file in the note's `.attachments.<id>` folder which the content does not reference as `![…](.attachments.<id>/<encoded name>)`, comparing the name it decodes from the reference with the file name, so an attachment which is not referenced, or referenced with another encoding, is lost.
+/// Inserting it matters beyond showing the file, because Text deletes attachments which a note does not reference.
+/// Once a Markdown note has been opened in Text and nobody is editing it, a background job of Text can delete every file in the note's `.attachments.<id>` folder which the content does not reference as `![…](.attachments.<id>/<encoded name>)`.
+/// The job compares the name it decodes from the reference with the file name, so an attachment whose reference decodes to another name is deleted as well.
 /// In the other direction, ``decode(_:)`` turns the target of a reference back into the path ``Server/attachment(at:ofNote:)`` takes, and ``NoteAttachmentPath/resolve(_:relativeTo:)`` says which file in the notes folder it names.
 ///
 /// All of these are pure, so they need neither a ``Server`` nor a connection, and they can run on any thread.

@@ -16,7 +16,7 @@ public struct NotesSettings: Model, Hashable, Decodable {
     ///
     /// The path of the folder the notes are stored in, relative to the account's files, e.g. `"Notes"`.
     ///
-    /// This is not a fixed name. Its default is derived from the account's locale, so an account in German ends up with `"Notizen"` unless it was set to something else, and it can be changed by the user at any time.
+    /// This is not a fixed name. Its default is derived from the account's language, so an account in German ends up with `"Notizen"` unless it was set to something else, and it can be changed by the user at any time.
     ///
     public let notesPath: String
 
@@ -24,7 +24,8 @@ public struct NotesSettings: Model, Hashable, Decodable {
     /// The file extension the app gives a note it creates, e.g. `".md"`, which is also the default.
     ///
     /// The app reads notes from files with any extension it recognizes, which are `.txt`, `.org`, `.markdown`, `.md`, `.note` and the custom suffix set most recently, so this says what new notes will look like rather than what existing ones do.
-    /// The app only recognizes a custom suffix whose characters after the leading dot are all lower-case and contain no further dot, because it compares the lower-cased last extension of a file name with the suffix as stored; with any other custom suffix, such as `.TXT2` or `.tar.gz`, notes created from then on are neither listed nor found by ``Server/note(_:)``, ``Server/updateNote(_:title:category:content:modification:isFavorite:ifMatching:)`` or ``Server/deleteNote(_:)``, which throw ``RainmakerError/notFound``.
+    /// The app only recognizes a custom suffix without upper-case letters and without a further dot, because it compares the lower-cased last extension of a file name with the suffix as stored.
+    /// With a suffix such as `.TXT2` or `.tar.gz`, it does not find the notes created from then on: they are not listed, and ``Server/note(_:)``, ``Server/updateNote(_:title:category:content:modification:isFavorite:ifMatching:)`` and ``Server/deleteNote(_:)`` throw ``RainmakerError/notFound`` for them.
     ///
     public let fileSuffix: String
 
@@ -39,12 +40,12 @@ public struct NotesSettings: Model, Hashable, Decodable {
     /// Whether the notes app lists files and folders whose names start with a dot as notes and categories, which corresponds to the server's `showHidden` field.
     ///
     /// This applies to the API as much as to the app's web interface: while it is `false`, which is the default, ``Server/notes()`` and the other listings leave such notes out, although ``Server/note(_:)`` still finds one by its identifier.
-    /// The notes app sends this since release 6.1.0, so it is `nil` for older releases, which always list such notes.
+    /// The notes app sends this since release 6.1.0, so it is `nil` for older releases. Those list such notes, except release 6.0.2, which leaves out folders whose names start with a dot and the notes in them.
     ///
     public let showsHiddenFiles: Bool?
 
     ///
-    /// Whether the app's web interface opens the most recently edited note when it starts, which corresponds to the server's `loadRecentOnStartUp` field.
+    /// Whether the app's web interface opens the note viewed last instead of its welcome page when it starts, which corresponds to the server's `loadRecentOnStartUp` field.
     ///
     /// The notes app sends this since release 6.1.0, so it is `nil` for older releases.
     ///
@@ -58,7 +59,7 @@ public struct NotesSettings: Model, Hashable, Decodable {
     ///     - fileSuffix: The file extension the app gives a note it creates, see ``fileSuffix``.
     ///     - noteMode: The way the web interface presents a note, see ``noteMode``. Defaults to `nil`.
     ///     - showsHiddenFiles: Whether files and folders whose names start with a dot are listed as notes and categories, by the API as well as by the web interface, see ``showsHiddenFiles``. Defaults to `nil`.
-    ///     - loadsRecentNoteOnStartUp: Whether the web interface opens the most recent note when it starts, see ``loadsRecentNoteOnStartUp``. Defaults to `nil`.
+    ///     - loadsRecentNoteOnStartUp: Whether the web interface opens the note viewed last when it starts, see ``loadsRecentNoteOnStartUp``. Defaults to `nil`.
     ///
     public init(notesPath: String, fileSuffix: String, noteMode: NoteMode? = nil, showsHiddenFiles: Bool? = nil, loadsRecentNoteOnStartUp: Bool? = nil) {
         self.notesPath = notesPath

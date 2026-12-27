@@ -36,14 +36,14 @@ public struct PushNotifications: Capability {
         ///
         /// The WebSocket URL to connect to, e.g. `wss://cloud.example.com/push/ws`.
         ///
-        /// This is absent when the high-performance backend is not wired up, in which case clients fall back to polling.
+        /// Without it, ``Server/events(_:)`` polls, as it does when the whole capability is absent.
         ///
         public let websocket: URL?
 
         ///
         /// The pre-authentication token endpoint for clients which hold a session but not the raw credentials.
         ///
-        /// It is decoded for completeness and reserved for a future addition; ``Server/events(_:)`` authenticates with the ``Server/user`` and ``Server/password`` it already holds and therefore does not need it.
+        /// Nothing in this library uses it, because ``Server/events(_:)`` authenticates with ``Server/user`` and ``Server/password``.
         ///
         public let preAuth: URL?
 

@@ -8,7 +8,7 @@ import Foundation
 ///
 /// Nextcloud calls these "rich objects". They are what turns the flat sentence in ``ActivityItem/subject`` into something a client can render interactively: instead of the file name being baked into the text, the text carries a `{file}` placeholder and this type carries the file's identifier, name and address so that the client can draw it as a link, an avatar or a tag.
 ///
-/// The server defines a couple of dozen object ``type`` values (`file`, `user`, `calendar-event`, `systemtag`, `open-graph` and more), and every installed app may contribute further ones. Modelling them as an open string rather than an enumeration therefore keeps this forward compatible: an unknown type can always still be rendered by falling back to ``name``.
+/// The server defines a couple of dozen object ``type`` values (`file`, `user`, `calendar-event`, `systemtag`, `open-graph` and more), and every installed app may contribute further ones. Modeling them as an open string rather than an enumeration therefore keeps this forward compatible: an unknown type can always still be rendered by falling back to ``name``.
 ///
 /// Only ``type``, ``id`` and ``name`` are guaranteed by the server. ``path`` and ``link`` are surfaced explicitly because they are the two optional fields clients need most often, and every remaining field of the concrete object type is preserved in ``other``.
 ///
