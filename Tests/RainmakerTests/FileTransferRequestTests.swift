@@ -315,9 +315,61 @@ import Testing
         let remote = MemoryWebDAV([])
         remote.write("cloud", to: "/Plan.txt", modification: Date(timeIntervalSince1970: remoteModification))
 
+        // A file which is not sent need not be readable.
+        try FileManager.default.setAttributes([.posixPermissions: isSent ? 0o600 : 0], ofItemAtPath: file.path)
+
         let session = MockRequesting(responder: remote.answer)
         try await makeServer(session: session).upload(file, to: "/", force: true)
 
         #expect(changes(in: session) == (isSent ? ["PUT /Plan.txt"] : []))
+    }
+
+    @Test("A forced upload of a file which cannot be read changes nothing, whether it fits into one request or not", arguments: [5, Server.minimumChunkSize + 1])
+    func unreadableFile(size: Int) async throws {
+        let folder = try makeFolder(["Plan.txt": String(repeating: "a", count: size)])
+        let file = folder.appendingPathComponent("Plan.txt")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        let session = MockRequesting(responder: MemoryWebDAV(["/Plan.txt"]).answer)
+
+        let error = await #expect(throws: CocoaError.self) {
+            try await makeServer(session: session).upload(file, to: "/", force: true, chunkSize: Server.minimumChunkSize)
+        }
+
+        #expect(error?.code == .fileReadUnknown)
+        #expect(changes(in: session).isEmpty)
+    }
+
+    @Test("An upload refuses a pipe at once, rather than waiting for its content or sending none")
+    func pipe() async throws {
+        let folder = try makeFolder()
+        let pipe = folder.appendingPathComponent("Pipe")
+        try #require(mkfifo(pipe.path, 0o600) == 0)
+
+        defer {
+            // Opening a pipe waits until somebody opens it for writing, which ends an upload which does so nevertheless.
+            close(open(pipe.path, O_RDWR | O_NONBLOCK))
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        let session = MockRequesting(responder: MemoryWebDAV(["/Pipe"]).answer)
+        let server = makeServer(session: session)
+        let failure = LockedValue<(any Error)?>(nil)
+
+        Task {
+            do {
+                try await server.upload(pipe, to: "/", force: true)
+            } catch {
+                failure.set(error)
+            }
+        }
+
+        #expect(try await eventually(within: 10) { failure.get() != nil })
+        #expect((failure.get() as? CocoaError)?.code == .fileReadUnknown)
+        #expect(session.requests.isEmpty)
     }
 }

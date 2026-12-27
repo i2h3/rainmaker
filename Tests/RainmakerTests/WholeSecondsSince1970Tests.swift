@@ -32,9 +32,14 @@ import Testing
         #expect(seconds == 64_092_211_200)
     }
 
-    @Test("Rejects a date at the Unix epoch")
-    func epoch() {
-        #expect(Date(timeIntervalSince1970: 0).wholeSecondsSince1970 == nil)
+    @Test("Rejects a date within a day after the Unix epoch, as the server does", arguments: [0, 1, 86400, 86400.9])
+    func firstDay(_ interval: Double) {
+        #expect(Date(timeIntervalSince1970: interval).wholeSecondsSince1970 == nil)
+    }
+
+    @Test("Converts the first date the server accepts")
+    func secondDay() {
+        #expect(Date(timeIntervalSince1970: 86401).wholeSecondsSince1970 == 86401)
     }
 
     @Test("Rejects a date before the Unix epoch")
