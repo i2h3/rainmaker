@@ -98,11 +98,9 @@ struct Conversations: AsyncParsableCommand {
                 return
             }
 
-            // `URL(fileURLWithPath:)` does not expand `~`; do it ourselves so paths like `~/Desktop/avatar.svg` resolve to the user's home directory instead of a literal `~` folder.
-            let expandedOutput = (output as NSString).expandingTildeInPath
-            try avatar.data.write(to: URL(fileURLWithPath: expandedOutput))
+            try avatar.data.write(to: URL(localArgument: output))
 
-            print("\(avatar.contentType)\t\(expandedOutput)")
+            print("\(avatar.contentType)\t\((output as NSString).expandingTildeInPath)")
         }
     }
 
@@ -253,10 +251,7 @@ struct Conversations: AsyncParsableCommand {
             }
 
             let server = Server(address: address, password: authenticatedArguments.passwordValue, user: authenticatedArguments.userValue)
-
-            // `URL(fileURLWithPath:)` does not expand `~`; do it ourselves so paths like `~/Desktop/photo.png` resolve to the user's home directory instead of a literal `~` folder.
-            let source = URL(fileURLWithPath: (file as NSString).expandingTildeInPath)
-            try await server.sendFile(source, toConversation: token, caption: caption)
+            try await server.sendFile(URL(localArgument: file), toConversation: token, caption: caption)
         }
     }
 }

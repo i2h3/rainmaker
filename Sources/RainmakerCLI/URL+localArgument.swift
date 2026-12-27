@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Iva Horn
 // SPDX-License-Identifier: MIT
 
+import ArgumentParser
 import Foundation
 
 extension URL {
@@ -12,11 +13,23 @@ extension URL {
     ///
     /// - Parameters:
     ///     - argument: The path as it was given.
+    ///     - directory: The path of the directory a relative path starts from. Defaults to the current directory, whose path is empty when the system cannot tell it, for example because it was deleted.
     ///
-    init(localArgument argument: String) {
+    /// - Throws: A `ValidationError` for a relative path when `directory` is empty, because the path would start from the root folder instead and name an item nobody meant.
+    ///
+    init(localArgument argument: String, in directory: String = FileManager.default.currentDirectoryPath) throws {
         let path = (argument as NSString).expandingTildeInPath
 
         // The slash is looked for among the scalars, because it makes one character with a combining mark a name may start with.
-        self.init(fileURLWithPath: path.unicodeScalars.first == "/" ? path : FileManager.default.currentDirectoryPath + "/" + path)
+        if path.unicodeScalars.first == "/" {
+            self.init(fileURLWithPath: path)
+            return
+        }
+
+        guard directory.isEmpty == false else {
+            throw ValidationError("The current directory cannot be found, which the relative path \"\(argument)\" starts from. Use an absolute path instead.")
+        }
+
+        self.init(fileURLWithPath: directory + "/" + path)
     }
 }

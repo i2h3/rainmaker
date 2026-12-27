@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Iva Horn
 // SPDX-License-Identifier: MIT
 
+import ArgumentParser
 import Foundation
 @testable import RainmakerCLI
 import Testing
@@ -30,7 +31,17 @@ import Testing
     }
 
     @Test("An absolute path stays as it is, and ~ is the home directory", arguments: [("/bin/../Plan.txt", "/bin/../Plan.txt"), ("/\u{301}a.txt", "/\u{301}a.txt"), ("~/Plan.txt", NSHomeDirectory() + "/Plan.txt")])
-    func absolutePath(argument: String, path: String) {
-        #expect(URL(localArgument: argument).path == path)
+    func absolutePath(argument: String, path: String) throws {
+        #expect(try URL(localArgument: argument).path == path)
+
+        // The current directory does not matter, so nor does it when the system cannot tell it.
+        #expect(try URL(localArgument: argument, in: "").path == path)
+    }
+
+    @Test("A relative path is refused when the system cannot tell the current directory, rather than taken for one of the root folder", arguments: ["Trip", ".", "../Trip"])
+    func missingCurrentDirectory(argument: String) {
+        #expect(throws: ValidationError.self) {
+            try URL(localArgument: argument, in: "")
+        }
     }
 }

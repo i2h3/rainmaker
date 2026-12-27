@@ -46,10 +46,7 @@ extension Notes.Attachment {
 
         func run() async throws {
             let server = try Notes.makeServer(authenticatedArguments: authenticatedArguments, unauthenticatedArguments: unauthenticatedArguments)
-
-            // `URL(fileURLWithPath:)` does not expand `~`; do it ourselves so paths like `~/Desktop/photo.png` resolve to the user's home directory instead of a literal `~` folder.
-            let source = URL(fileURLWithPath: (file as NSString).expandingTildeInPath)
-            let path = try await server.addAttachment(source, toNote: noteId, fileName: name)
+            let path = try await server.addAttachment(URL(localArgument: file), toNote: noteId, fileName: name)
 
             print(path)
         }

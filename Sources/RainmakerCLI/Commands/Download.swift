@@ -54,6 +54,6 @@ struct Download: AsyncParsableCommand {
 
         let server = Server(address: address, password: authenticatedArguments.passwordValue, user: authenticatedArguments.userValue)
 
-        try await server.download(source, to: URL(localArgument: destination ?? FileManager.default.currentDirectoryPath), force: force)
+        try await server.download(source, to: URL(localArgument: destination ?? "."), force: force)
     }
 }
