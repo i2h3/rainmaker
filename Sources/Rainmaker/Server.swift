@@ -1207,6 +1207,7 @@ extension Server: Serving {
     /// > Important: An upload which ends with an error of the session, such as a timeout, a lost connection or a cancellation, or with ``RainmakerError/unexpectedStatus(code:)`` can leave its outcome open, because the server may still finish it. Chunks it may still be assembling are left to it then, and the destination can be complete, old or cut off.
     /// > Only the size and the date of the uploaded file, as ``info(_:)`` returns them, prove that it has arrived. The old ones, or no file at all, prove nothing, because the server updates them last, when it may already have replaced the content.
     /// > Give the server as long as the upload itself allows it, which is up to 30 minutes, and then upload the file again. A new attempt removes the chunks of the last one, and with them those of an assembly which may still be running. The server discards chunks which are left behind after one to two days, provided that its background jobs run.
+    /// > When ``info(_:)`` shows a size by then which is neither the old one nor the one of the uploaded file, the server holds only the beginning of the latter, or a version somebody else has saved meanwhile. If it is cut off, delete it with ``delete(_:)`` before uploading the file again, because its date counts as newer and even a forced upload skips it without an error.
     ///
     /// - Parameters:
     ///     - source: The file or root directory in the local file system to upload.
