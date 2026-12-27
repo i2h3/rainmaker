@@ -8,23 +8,11 @@ import Testing
 ///
 /// The requests the Assistant file calls send and how they map the answers, against a mocked session with bodies as Assistant 4.3.0 answers.
 ///
-@Suite("Assistant File Requests") struct AssistantFileRequestTests {
-    ///
-    /// The address every mocked server uses.
-    ///
-    let serverAddress = URL(string: "http://localhost/")!
-
+@Suite("Assistant File Requests") struct AssistantFileRequestTests: TransferTesting {
     ///
     /// The answer to an upload.
     ///
     let uploaded = #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"fileId":115,"filePath":"\/admin\/files\/Assistant\/2026-12-17_09.55.32 voice.m4a"}}}"#
-
-    ///
-    /// Create a server answering every request through `session`.
-    ///
-    private func makeServer(session: any Requesting) -> Server {
-        Server(address: serverAddress, password: "admin", user: "admin", session: session, userAgent: "RainmakerTests")
-    }
 
     ///
     /// A message written by `role` with the given task, carrying `attachment`.
@@ -137,5 +125,30 @@ import Testing
             try await makeServer(session: mock).downloadAssistantAttachment(attachment, of: message(role: .human, taskId: nil, attachment: attachment), to: destination)
         }
         #expect(FileManager.default.fileExists(atPath: destination.path) == false)
+    }
+
+    @Test("A download without force never replaces a file, also not one which appears meanwhile", arguments: [false, true])
+    func downloadOntoFile(appearsMeanwhile: Bool) async throws {
+        let folder = try makeFolder(appearsMeanwhile ? [:] : ["voice.mp3": "mine"])
+        let destination = folder.appendingPathComponent("voice.mp3")
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        let mock = MockRequesting { _ in
+            try Data("mine".utf8).write(to: destination)
+            return (Data("audio".utf8), 200, nil)
+        }
+
+        let attachment = AssistantAttachment(type: .audio, fileId: 115)
+        await #expect(throws: RainmakerError.fileAlreadyExists(destination)) {
+            try await makeServer(session: mock).downloadAssistantAttachment(attachment, of: message(role: .human, taskId: nil, attachment: attachment), to: destination)
+        }
+
+        // A file which is there from the start spares the request.
+        #expect(mock.requests.count == (appearsMeanwhile ? 1 : 0))
+        #expect(try text(of: destination) == "mine")
+        #expect(try contents(of: folder) == ["voice.mp3"])
     }
 }
