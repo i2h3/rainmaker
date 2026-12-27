@@ -149,6 +149,10 @@ import Testing
         // Assembling carries the modification date the way a single request does, and asks the server not to replace anything.
         #expect(requests[5].value(forHTTPHeaderField: "X-OC-Mtime") == "1700000000")
         #expect(requests[5].value(forHTTPHeaderField: "Overwrite") == "F")
+
+        // Only the server's assembling takes long enough to need more time than the 60 seconds every request has by default.
+        #expect(requests[5].timeoutInterval == Server.assemblyTimeout(forTotalSize: Int64(size)))
+        #expect(requests[0 ... 4].allSatisfy { $0.timeoutInterval == 60 })
     }
 
     @Test("A File Somebody Else Uploads During The Transfer Is Only Replaced With Force", arguments: [false, true])
@@ -244,6 +248,11 @@ import Testing
         #expect(Server.effectiveChunkSize(for: 1, requested: 3 * Server.defaultChunkSize) == Int64(3 * Server.defaultChunkSize))
     }
 
+    @Test("Assembly Timeout Grows With The File Size", arguments: [(0, 300), (1_000_000_000, 300), (2_000_000_000, 360), (5_000_000_000, 900), (10_000_000_000, 1800), (100 * 1024 * 1024 * 1024, 1800), (Int64.max, 1800)] as [(Int64, TimeInterval)])
+    func assemblyTimeout(size: Int64, timeout: TimeInterval) {
+        #expect(Server.assemblyTimeout(forTotalSize: size) == timeout)
+    }
+
     // MARK: - Transfer Folder
 
     @Test("Transfer Folder Name Is Deterministic")
@@ -317,8 +326,8 @@ import Testing
         #expect(requests.last?.url == requests[1].url)
     }
 
-    @Test("Chunks The Server Does Not Assemble Are An Error", arguments: [400, 423, 507])
-    func failedAssembly(statusCode: Int) async throws {
+    @Test("Chunks Are Only Removed When The Server Refuses To Assemble Them", arguments: [(400, true), (423, true), (500, false), (504, false), (507, false)])
+    func failedAssembly(statusCode: Int, removesChunks: Bool) async throws {
         let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
 
         defer {
@@ -330,6 +339,32 @@ import Testing
         await #expect(throws: RainmakerError.unexpectedStatus(code: statusCode)) {
             try await makeServer(session: session).upload(file.url, to: "/", force: true, chunkSize: Server.minimumChunkSize)
         }
+
+        // After the other statuses the server may still be reading the chunks, and would put a file in place which is cut off without them.
+        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE"] + (removesChunks ? ["DELETE"] : []))
+    }
+
+    @Test("Chunks Are Left To The Server When It Does Not Answer Whether It Assembled Them", arguments: [URLError.Code.timedOut, .networkConnectionLost, .cancelled])
+    func unansweredAssembly(code: URLError.Code) async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        let session = MockRequesting { request in
+            if request.httpMethod == "MOVE" {
+                throw URLError(code)
+            }
+
+            return Self.defaultAnswer(for: request)
+        }
+
+        await #expect(throws: URLError(code)) {
+            try await makeServer(session: session).upload(file.url, to: "/", force: true, chunkSize: Server.minimumChunkSize)
+        }
+
+        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE"])
     }
 
     @Test("Changed Source Is Not Assembled")

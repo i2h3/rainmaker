@@ -11,6 +11,7 @@ Symbolic links stand for what they lead to, and a folder with names the local vo
 
 A file larger than the chunk size is uploaded in chunks the server assembles, which keeps large uploads within the request limits of the server and any reverse proxy in front of it.
 The ``ChunkedUpload`` capability advertises the limits a server suggests for that.
+When an upload ends with a timeout, a lost connection, a cancellation or a status of 500 or above, the server may still finish it, so look at the destination with ``Server/info(_:)`` before trying again.
 
 Deleted items are kept in a per-account trash bin, from which they can be listed, restored and permanently removed.
 Whether the server offers one is advertised through the ``Trashing`` capability.
