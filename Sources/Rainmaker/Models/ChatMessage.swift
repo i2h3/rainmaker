@@ -174,7 +174,10 @@ public struct ChatMessage: Model, Hashable, Identifiable, CustomStringConvertibl
         message = try container.decode(String.self, forKey: .message)
         messageType = try container.decode(String.self, forKey: .messageType)
         systemMessage = try container.decode(String.self, forKey: .systemMessage)
-        reactions = try container.decodeIfPresent([String: Int].self, forKey: .reactions)
+
+        // When nobody reacted, a server forwarding the messages of a conversation hosted on another one sends an empty JSON array rather than an empty object, which a dictionary does not decode from, so that shape becomes an empty dictionary.
+        let hasEmptyReactions = (try? container.decode([Int].self, forKey: .reactions))?.isEmpty == true
+        reactions = try hasEmptyReactions ? [:] : container.decodeIfPresent([String: Int].self, forKey: .reactions)
 
         // Decoding into a `TimeInterval` rather than an integer avoids the trap an out of range value would cause on the platforms where `Int` is only 32 bits wide.
         let secondsSince1970 = try container.decode(TimeInterval.self, forKey: .timestamp)

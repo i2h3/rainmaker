@@ -458,6 +458,16 @@ import Testing
         #expect(oldest.timestamp == Date(timeIntervalSince1970: 1_699_999_999))
     }
 
+    /// The server hands on the history of a conversation hosted on another server after decoding it, which turns the empty object for no reactions into an empty array.
+    @Test("Loading Messages Of A Federated Conversation Decodes Empty Reactions")
+    func messagesOfFederatedConversation() async throws {
+        let forwarded = chatMessages.replacingOccurrences(of: #""reactions":{}"#, with: #""reactions":[]"#)
+        let messages = try await makeServer(session: MockRequesting(string: forwarded)).messages(ofConversation: token, limit: 50)
+
+        #expect(messages.map(\.id) == [43, 42])
+        #expect(messages.map(\.reactions) == [["\u{1F44D}": 2], [:]])
+    }
+
     /// Upstream answers an empty history with `304` and no body rather than `200` with an empty list.
     @Test("Loading Messages Of An Empty Conversation Returns None")
     func messagesEmpty() async throws {
