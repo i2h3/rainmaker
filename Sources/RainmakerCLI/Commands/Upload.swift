@@ -37,7 +37,7 @@ struct Upload: AsyncParsableCommand {
     ///
     /// The remote directory to upload the source into, or `nil` for the root folder of the account.
     ///
-    @Option(help: "Remote folder to upload into. Defaults to the root folder of the account, but has to be given with --force.")
+    @Option(help: "Remote folder to put the file or the content of the directory into. For a single file it has to exist, for a directory only its parent. Defaults to the root folder of the account, but has to be given with --force.")
     var destination: String?
 
     ///

@@ -14,7 +14,7 @@ struct Poll: AsyncParsableCommand {
     @OptionGroup
     var formatArguments: FormatArguments
 
-    @Argument(help: "The address which to poll for login flow status.")
+    @Argument(help: "The address to poll for the status of the login flow, as printed by the login command.")
     var endpoint: String
 
     @Argument(help: "The token to identify the login flow.")

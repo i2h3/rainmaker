@@ -23,7 +23,7 @@ struct Move: AsyncParsableCommand {
     @Option(help: "Remote target path. A different final component renames the item.")
     var destination: String
 
-    @Flag(help: "Overwrite an existing remote item at the destination (maps to the WebDAV Overwrite header).")
+    @Flag(help: "Replace an existing remote item at the destination. A directory there is deleted together with everything in it, because the destination is the new path of the item itself rather than the directory to move it into.")
     var force: Bool = false
 
     func run() async throws {

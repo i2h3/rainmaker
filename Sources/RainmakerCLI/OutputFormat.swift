@@ -6,7 +6,7 @@ import ArgumentParser
 ///
 /// The output format the CLI should render content as.
 ///
-enum OutputFormat: String, ExpressibleByArgument {
+enum OutputFormat: String, CaseIterable, ExpressibleByArgument {
     ///
     /// JSON
     ///

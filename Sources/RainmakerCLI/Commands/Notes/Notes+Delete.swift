@@ -12,7 +12,7 @@ extension Notes {
     /// Like the top-level `delete` command it prints nothing on success.
     ///
     struct Delete: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Delete a note of the authenticated user.")
+        static let configuration = CommandConfiguration(abstract: "Delete a note of the authenticated user. The notes app 6.1.0 or newer deletes the files attached to it as well.")
 
         ///
         /// The credentials, which every notes feature requires.

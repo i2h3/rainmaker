@@ -20,10 +20,10 @@ struct List: AsyncParsableCommand {
     @OptionGroup
     var unauthenticatedArguments: UnauthenticatedArguments
 
-    @Option(help: "Path to list the content of as in the account.")
+    @Option(help: "Remote path of the directory to list the content of.")
     var path: String = "/"
 
-    @Option(help: "Whether content of subdirectories should also be listed.")
+    @Option(help: "Whether the content of subdirectories should also be listed, 'true' or 'false'.")
     var recursive: Bool = false
 
     func run() async throws {

@@ -79,7 +79,7 @@ struct Conversations: AsyncParsableCommand {
         @Option(help: "The token of the conversation to retrieve the image of, as shown by `conversations list`.")
         var token: String
 
-        @Option(help: "Local file to write the image to. Without it, only the type and size of the image are reported.")
+        @Option(help: "Local file to write the image to, replacing an existing one. Without it, only the type and size of the image are reported.")
         var output: String?
 
         @Flag(help: "Whether to retrieve the variant meant for a dark appearance.")

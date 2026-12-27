@@ -9,7 +9,7 @@ import Rainmaker
 /// Remote directory creation command.
 ///
 struct CreateDirectory: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Create a directory on the server.")
+    static let configuration = CommandConfiguration(abstract: "Create a directory on the server. Its parent directory has to exist.")
 
     @OptionGroup
     var authenticatedArguments: AuthenticatedArguments
