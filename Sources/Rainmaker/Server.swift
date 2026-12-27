@@ -510,7 +510,7 @@ public final class Server: Sendable {
     ///
     /// Upload implementation specifically for files.
     ///
-    /// This is the counterpart of ``downloadFile(_:to:force:remoteItem:)``. It decides whether the remote state calls for an upload at all, and then whether the file is small enough for a single request or has to go through ``uploadFileChunked(_:to:force:size:chunkSize:modification:)``.
+    /// This is the counterpart of ``downloadFile(_:to:force:remoteItem:)``. It decides whether the remote state calls for an upload at all, and then whether the file is small enough for a single request or has to go through ``uploadFileChunked(_:to:replacing:size:chunkSize:modification:)``.
     ///
     private func uploadFile(_ source: URL, to remoteFilePath: String, force: Bool, chunkSize: Int) async throws {
         logger.debug("Uploading file from \"\(source.compatibilityPath(percentEncoded: false))\" to \"\(remoteFilePath)\" \(force ? "with" : "without") force...")
@@ -553,12 +553,31 @@ public final class Server: Sendable {
 
         try checkReadability(at: sourcePath)
 
+        // Called when the server refuses the upload, because it does not hold what was looked up above any more.
+        func handleRefusal() async throws {
+            guard force else {
+                throw RainmakerError.fileAlreadyExists(remoteAddress)
+            }
+
+            // That is no conflict when it holds the version which was to be uploaded, for example because a proxy sent the request twice or because the server has completed an earlier upload after all.
+            // Without an answer to this lookup the refusal still proves a change, and an error which invites the caller to try again would hide that from the user.
+            guard let currentItem = try? await info(remoteFilePath), lead(of: currentItem, over: attributes) == 0 else {
+                try Task.checkCancellation()
+                throw RainmakerError.destinationChanged(remoteAddress)
+            }
+        }
+
         // A file larger than a chunk is not sent in one request but staged in chunks the server assembles, which keeps it within the request size and time limits of the server and any reverse proxy in front of it.
         let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
         let effectiveChunkSize = Self.effectiveChunkSize(for: size, requested: chunkSize)
 
         if size > effectiveChunkSize {
-            try await uploadFileChunked(source, to: remoteFilePath, force: force, size: size, chunkSize: effectiveChunkSize, modification: localModification)
+            do {
+                try await uploadFileChunked(source, to: remoteFilePath, replacing: remoteItem, size: size, chunkSize: effectiveChunkSize, modification: localModification)
+            } catch RainmakerError.destinationChanged {
+                try await handleRefusal()
+            }
+
             return
         }
 
@@ -571,8 +590,10 @@ public final class Server: Sendable {
             request.setValue("\(modificationSeconds)", forHTTPHeaderField: "X-OC-Mtime")
         }
 
-        // Somebody else may have put a file there since the check above, and the server is asked to refuse the upload then.
-        if force == false {
+        // Somebody else may have saved a version since the lookup above, and the server is asked to refuse the upload then.
+        if let remoteItem {
+            request.setValue(remoteItem.entityTag, forHTTPHeaderField: "If-Match")
+        } else {
             request.setValue("*", forHTTPHeaderField: "If-None-Match")
         }
 
@@ -587,8 +608,9 @@ public final class Server: Sendable {
             throw RainmakerError.notFound
         }
 
-        if response.status == .preconditionFailed, force == false {
-            throw RainmakerError.fileAlreadyExists(remoteAddress)
+        if response.status == .preconditionFailed {
+            try await handleRefusal()
+            return
         }
 
         guard response.status == .created || response.status == .noContent else {
@@ -749,7 +771,7 @@ public final class Server: Sendable {
     }
 
     ///
-    /// How long ``finishUploadTransfer(_:destination:force:totalSize:modification:)`` waits for the server to assemble a file of the given size.
+    /// How long ``finishUploadTransfer(_:destination:replacing:totalSize:modification:)`` waits for the server to assemble a file of the given size.
     ///
     /// It allows 180 seconds for every 1,000,000,000 bytes, but never less than 300 seconds and never more than 1800 seconds. That is what the Nextcloud desktop client allows for the same request in `PropagateUploadFileCommon::adjustLastJobTimeout` with its default settings.
     /// An experiment with a server which answers late showed that this interval of the request applies even when the `timeoutIntervalForRequest` of the session's configuration is shorter.
@@ -776,10 +798,10 @@ public final class Server: Sendable {
     ///
     /// The file is checked for changes once every chunk has been read, because a file which changed underneath the transfer would be assembled from chunks of two different versions. Such a transfer is abandoned with ``RainmakerError/sourceChanged(_:)`` rather than finalized.
     ///
-    /// The outcome is open when the final move is not answered, be it because of a timeout, a lost connection or a cancellation, or when it is answered with a status which does not prove that the server refused it, such as one a reverse proxy sends when it does not want to wait any longer. The server may still be reading the chunks then, and would put a file in place which is cut off if they were removed, so ``finishUploadTransfer(_:destination:force:totalSize:modification:)`` leaves the folder to the server, which removes it once the file is assembled.
+    /// The outcome is open when the final move is not answered, be it because of a timeout, a lost connection or a cancellation, or when it is answered with a status which does not prove that the server refused it, such as one a reverse proxy sends when it does not want to wait any longer. The server may still be reading the chunks then, and would put a file in place which is cut off if they were removed, so ``finishUploadTransfer(_:destination:replacing:totalSize:modification:)`` leaves the folder to the server, which removes it once the file is assembled.
     /// Until then the destination can be complete, old or cut off. Only the size and the date of the uploaded file prove that it has arrived. The old ones, or no file at all, prove nothing, because the server updates them last. A new attempt removes the folder after all, so it should not start before ``assemblyTimeout(forTotalSize:)`` has passed.
     ///
-    private func uploadFileChunked(_ source: URL, to remoteFilePath: String, force: Bool, size: Int64, chunkSize: Int64, modification: Date?) async throws {
+    private func uploadFileChunked(_ source: URL, to remoteFilePath: String, replacing remoteItem: Item?, size: Int64, chunkSize: Int64, modification: Date?) async throws {
         let destination = webDAVAddress.appendingCompatibility(path: remoteFilePath)
         let transfer = uploadsAddress.appendingCompatibility(path: Self.uploadTransferName(for: remoteFilePath, size: size, modification: modification), directoryHint: .notDirectory)
         logger.debug("Uploading \(size) bytes in chunks of \(chunkSize) bytes via \"\(transfer.absoluteString)\"...")
@@ -822,7 +844,7 @@ public final class Server: Sendable {
             throw error
         }
 
-        try await finishUploadTransfer(transfer, destination: destination, force: force, totalSize: size, modification: modification)
+        try await finishUploadTransfer(transfer, destination: destination, replacing: remoteItem, totalSize: size, modification: modification)
     }
 
     ///
@@ -917,12 +939,17 @@ public final class Server: Sendable {
     /// The server answers only once it has assembled the file, which is why this request waits for up to ``assemblyTimeout(forTotalSize:)`` rather than for the time the session allows.
     /// The transfer folder is removed here only when the server refuses to assemble the chunks, because any other failure leaves open whether it still reads them.
     ///
-    private func finishUploadTransfer(_ transfer: URL, destination: URL, force: Bool, totalSize: Int64, modification: Date?) async throws {
+    private func finishUploadTransfer(_ transfer: URL, destination: URL, replacing remoteItem: Item?, totalSize: Int64, modification: Date?) async throws {
         var request = try makeWebDAVRequest(for: transfer.appendingCompatibility(path: ".file", directoryHint: .notDirectory), method: .move)
         request.timeoutInterval = Self.assemblyTimeout(forTotalSize: totalSize)
         request.setValue(destination.absoluteString, forHTTPHeaderField: "Destination")
-        request.setValue(force ? "T" : "F", forHTTPHeaderField: "Overwrite")
+        request.setValue(remoteItem == nil ? "F" : "T", forHTTPHeaderField: "Overwrite")
         request.setValue(String(totalSize), forHTTPHeaderField: "OC-Total-Length")
+
+        // Only the version which was looked up may be overwritten, as with the single request of a small file. `If-Match` would ask for that of the chunks, because they are what is moved.
+        if let remoteItem {
+            request.setValue("<\(destination.absoluteString)> ([\(remoteItem.entityTag)])", forHTTPHeaderField: "If")
+        }
 
         // Preserve the local modification date on the server for future change detection, exactly as the single request of a small file does.
         if let modificationSeconds = modification?.wholeSecondsSince1970 {
@@ -951,9 +978,9 @@ public final class Server: Sendable {
             throw RainmakerError.notFound
         }
 
-        // The destination is occupied, either because somebody else put a file there during the transfer or although overwriting was requested, which a locked file can cause.
-        if response.status == .preconditionFailed {
-            throw force ? RainmakerError.destinationExists(destination) : RainmakerError.fileAlreadyExists(destination)
+        // Somebody else changed the destination during the transfer. The server does not find the version the request names when they deleted it.
+        if response.status == .preconditionFailed || (response.status == .notFound && remoteItem != nil) {
+            throw RainmakerError.destinationChanged(destination)
         }
 
         throw RainmakerError.unexpectedStatus(code: response.statusCode)
@@ -1187,6 +1214,7 @@ extension Server: Serving {
     ///
     /// A forced upload of a directory deletes everything in the destination which the source does not contain, so the destination should hold nothing but the copy.
     /// Without `force`, nothing is overwritten or deleted, not even a file which somebody else adds to the destination while the upload is running.
+    /// With `force`, a file on the server is only overwritten in the version which is there when the upload of its local counterpart begins. When somebody else changes, deletes or adds it after that, it stays as they left it and the upload ends with ``RainmakerError/destinationChanged(_:)``, unless it is the very version which was to be uploaded. This does not cover what is changed directly on an external storage which the server is not set to check for changes, because the server does not notice it.
     ///
     /// > Warning: An external storage of the server may ignore the case of names. There, a forced upload of a directory loses an item which was renamed only in the case of its letters since the last one, without an error: the server takes the new name for the item it already holds, which is then deleted because the source does not contain the old name.
     ///
@@ -1224,6 +1252,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when an equally named remote item already exists in the place of an uploaded file while `force` is `false`, even if it appeared only during the upload.
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a single file is uploaded and an equally named remote directory exists, whatever `force` is.
     ///     - ``RainmakerError/directoryNotEmpty`` when a directory is uploaded into a non-empty remote directory while `force` is `false`.
+    ///     - ``RainmakerError/destinationChanged(_:)`` when somebody else changed, deleted or added a file on the server while its local counterpart was being uploaded and `force` is `true`.
     ///     - ``RainmakerError/sourceChanged(_:)`` when a file changed while it was being uploaded in chunks.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `507` when the account's quota is exhausted.
     ///     - `CocoaError` with the code `fileReadUnknown`, whose `filePath` names the file, when a file which has to be sent cannot be opened, or when the source is neither a file nor a directory but a pipe, a socket or a device. The server's version of the file stays as it is.

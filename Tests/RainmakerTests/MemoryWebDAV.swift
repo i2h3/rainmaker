@@ -7,7 +7,7 @@ import Foundation
 /// The files of an account on a WebDAV server in memory, which carries out every change it confirms.
 ///
 /// A test hands ``answer(to:)`` to a ``MockRequesting`` as its responder and can then check what a transfer left on the server, not only which requests it sent.
-/// The answers are those of Nextcloud where the transfers of ``Server`` depend on them: `405` for a folder which exists already, `409` for a missing parent and for a file in the place of a folder, and `412` for a file which must not be replaced.
+/// The answers are those of Nextcloud where the transfers of ``Server`` depend on them: `405` for a folder which exists already, `409` for a missing parent and for a file in the place of a folder, and `412` for a file which must not be replaced, or not any more because it changed or is gone.
 ///
 final class MemoryWebDAV: @unchecked Sendable {
     ///
@@ -65,6 +65,14 @@ final class MemoryWebDAV: @unchecked Sendable {
     }
 
     ///
+    /// Delete the item at a path together with everything in it.
+    ///
+    func remove(_ path: String) {
+        let names = names(of: path)
+        items.withValue { items in items = items.filter { $0.key.starts(with: names) == false } }
+    }
+
+    ///
     /// The text of the file at a path, or `nil` when there is none.
     ///
     func text(at path: String) -> String? {
@@ -88,7 +96,7 @@ final class MemoryWebDAV: @unchecked Sendable {
                 case "PROPFIND":
                     let listsContent = request.value(forHTTPHeaderField: "Depth") == "1"
                     let listed = items.filter { $0.key == names || (listsContent && $0.key.isEmpty == false && Array($0.key.dropLast()) == names) }
-                    let responses = listed.map { multistatusItem("/remote.php/dav/files/admin" + path(of: $0.key, isDirectory: $0.value.content == nil), size: String($0.value.content?.count ?? 0), modification: httpDate(of: $0.value.modification)) }
+                    let responses = listed.map { multistatusItem("/remote.php/dav/files/admin" + path(of: $0.key, isDirectory: $0.value.content == nil), size: String($0.value.content?.count ?? 0), modification: httpDate(of: $0.value.modification), entityTag: entityTag(of: $0.value)) }
                     return item == nil ? (Data(), 404, nil) : (Data(multistatus(responses.sorted()).utf8), 207, nil)
                 case "MKCOL":
                     guard item == nil, hasParent else {
@@ -102,7 +110,9 @@ final class MemoryWebDAV: @unchecked Sendable {
                         return (Data(), 409, nil)
                     }
 
-                    guard item == nil || request.value(forHTTPHeaderField: "If-None-Match") != "*" else {
+                    let replacedTag = request.value(forHTTPHeaderField: "If-Match")
+
+                    guard item == nil || request.value(forHTTPHeaderField: "If-None-Match") != "*", replacedTag == nil || replacedTag == item.map({ "\"\(entityTag(of: $0))\"" }) else {
                         return (Data(), 412, nil)
                     }
 
@@ -130,6 +140,13 @@ final class MemoryWebDAV: @unchecked Sendable {
     ///
     private func path(of names: Names, isDirectory: Bool) -> String {
         "/" + names.map { String(decoding: $0, as: UTF8.self) }.joined(separator: "/") + (isDirectory && names.isEmpty == false ? "/" : "")
+    }
+
+    ///
+    /// The entity tag of an item without quotes, which is another one for another content or modification date.
+    ///
+    private func entityTag(of item: (content: Data?, modification: Date)) -> String {
+        "\(item.content.hashValue)-\(item.modification.hashValue)"
     }
 
     ///
