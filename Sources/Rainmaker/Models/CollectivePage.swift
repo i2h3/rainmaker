@@ -10,7 +10,7 @@ import Foundation
 ///
 /// Every page is a Markdown file in the folder of its ``Collective``, which is why ``fileName`` and ``filePath`` describe a location in the account's files rather than an abstract address. This models the page's metadata only: retrieving the Markdown itself is out of scope, and would mean reading that file over WebDAV.
 ///
-/// The server sends more about a page than is modelled here. `filePathString` is omitted because it is a display string the web interface builds by joining the components of ``filePath`` with `" - "`, which a client can do itself and differently. `collectiveNameWithEmoji` is omitted because this endpoint leaves it empty. So are `trashTimestamp`, because the listing returns non-trashed pages only, and `shareToken`, because sharing individual pages is out of scope.
+/// The server sends more about a page than is modeled here. `filePathString` is omitted because it is a display string the web interface builds by joining the components of ``filePath`` with `" - "`, which a client can do itself and differently. `collectiveNameWithEmoji` is omitted because this endpoint leaves it empty. So are `trashTimestamp`, because the listing returns non-trashed pages only, and `shareToken`, because sharing individual pages is out of scope.
 ///
 public struct CollectivePage: Model, Hashable, Identifiable, CustomStringConvertible, CustomDebugStringConvertible, Decodable {
     ///
@@ -28,9 +28,11 @@ public struct CollectivePage: Model, Hashable, Identifiable, CustomStringConvert
     public let title: String
 
     ///
-    /// The url-safe form of ``title`` the server uses when addressing the page in a link, e.g. `"pancakes"`.
+    /// The url-safe form of ``title``, e.g. `"Pancakes"`.
     ///
-    /// This is `nil` on a server whose Collectives app predates slugs, which is why a client which builds links has to be prepared to fall back to ``title``.
+    /// A link addresses the page by this and its ``id`` joined by a hyphen, below the part of its collective, e.g. `Cookbook-1/Pancakes-131`. The link of the collective itself leads to the landing page.
+    ///
+    /// This is `nil` or empty for the landing page, for a page which was created outside the Collectives app, and on a server whose Collectives app predates slugs. The server then builds the link from ``filePath``, followed by ``title`` unless ``fileName`` is `"Readme.md"`.
     ///
     public let slug: String?
 
@@ -56,7 +58,7 @@ public struct CollectivePage: Model, Hashable, Identifiable, CustomStringConvert
     ///
     /// The folder of the whole collective, relative to the account's files, e.g. `".Kollektive/Corporate"`. `nil` when the server does not report it.
     ///
-    /// Together with ``filePath`` and ``fileName`` this is the complete location of the page's file in the account's files, which is what makes the Markdown reachable over WebDAV, for example through ``Server/enumerate(at:recursively:)->[Item]``. It is not a fixed name and not even a visible one: its first component defaults to a hidden folder whose name is derived from the account's locale, so a German account ends up with `".Kollektive"`. Asking the server rather than assuming is therefore the only way to reach a page's file, which is the same reason ``NotesSettings/notesPath`` exists.
+    /// Together with ``filePath`` and ``fileName`` this is the complete location of the page's file in the account's files, which is what makes the Markdown reachable over WebDAV, for example through ``Server/download(_:to:force:)``. It is not a fixed name and not even a visible one: its first component defaults to a hidden folder whose name is derived from the account's language, so an account in German ends up with `".Kollektive"`. Asking the server rather than assuming is therefore the only way to reach a page's file, which is the same reason ``NotesSettings/notesPath`` exists.
     ///
     public let collectivePath: String?
 
@@ -116,7 +118,7 @@ public struct CollectivePage: Model, Hashable, Identifiable, CustomStringConvert
     public let linkedPageIds: [Int]
 
     ///
-    /// The name of the user who last modified the page. `nil` when the server does not know.
+    /// The identifier of the user who last modified the page. `nil` when the server does not know.
     ///
     /// This corresponds to the server's `lastUserId` field. Use ``lastEditorDisplayName`` to present it.
     ///

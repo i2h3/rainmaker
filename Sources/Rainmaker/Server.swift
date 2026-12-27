@@ -7,13 +7,23 @@ import os
 ///
 /// Main type to interact with an account on a Nextcloud server.
 ///
+/// It needs the address of the server and, for most features, the credentials of an account, which should be an app password rather than the password of the account:
+///
+/// ```swift
+/// let server = Server(address: URL(string: "https://cloud.example.com")!, password: "app password", user: "alice")
+/// let items: [Item] = try await server.enumerate(at: "/", recursively: false)
+/// ```
+///
+/// A ``Server`` keeps no state between calls, so tasks can share one.
+/// The articles about the features, which <doc:Rainmaker> lists, group the methods and explain how they belong together.
+///
 public final class Server: Sendable {
     static let resourceURL = Bundle.module.resourceURL!
 
     ///
     /// The range of page sizes the activity endpoint accepts.
     ///
-    /// The server silently reduces anything larger to two hundred and answers with an internal error rather than with a validation error for a page size of zero or below, so ``activities(filter:since:limit:sort:previews:objectType:objectId:)`` clamps to this range before sending the request. Clamping rather than passing the value through keeps the requested page size and the honoured one the same.
+    /// The server silently reduces anything larger to two hundred and answers with an internal error rather than with a validation error for a page size of zero or below, so ``activities(filter:since:limit:sort:previews:objectType:objectId:)`` clamps to this range before sending the request. Clamping rather than passing the value through keeps the requested page size and the honored one the same.
     ///
     static let activityLimits = 1 ... 200
 
@@ -35,7 +45,7 @@ public final class Server: Sendable {
     ///
     /// The chunk size ``upload(_:to:force:chunkSize:)`` uses when the caller does not choose one, which is 10 MiB.
     ///
-    /// This matches the default of the official desktop client. It keeps a single request well below what reverse proxies commonly cap request bodies at, see ``ChunkedUpload/maxSize``, while a file of many gigabytes still fits into the ten thousand chunks a transfer may consist of.
+    /// This keeps a single request well below what reverse proxies commonly cap request bodies at, see ``ChunkedUpload/maxSize``, while a file of many gigabytes still fits into the ten thousand chunks a transfer may consist of.
     ///
     public static let defaultChunkSize = 10 * 1024 * 1024
 
@@ -89,7 +99,7 @@ public final class Server: Sendable {
     let webSocket: any WebSocketConnecting
 
     ///
-    /// HTTP address of the Nextcloud host.
+    /// The address of the Nextcloud server, including the path of one which is installed in a subfolder, e.g. `https://example.com/nextcloud`.
     ///
     public let address: URL
 
@@ -190,7 +200,7 @@ public final class Server: Sendable {
     }
 
     ///
-    /// Map the status of a response to one of the Talk app's chat endpoints onto ``RainmakerError``, which is what ``sendMessage(_:toConversation:)`` and ``sendFile(_:toConversation:caption:)`` share.
+    /// Map the status of a response to one of the Talk app's chat endpoints onto ``RainmakerError``, which is what ``messages(ofConversation:limit:)``, ``sendMessage(_:toConversation:)`` and ``sendFile(_:toConversation:caption:)`` share.
     ///
     /// The chat endpoints answer `403` for a conversation the account may not write to, `404` for one it cannot reach as well as for a route the installed release does not offer, and `507` when the account's quota is exhausted, while every other status than the expected one surfaces as such.
     ///
@@ -1116,9 +1126,9 @@ public final class Server: Sendable {
     /// The ephemeral session this creates when none is given keeps its cache in memory only and is not shared with any other ``Server``.
     ///
     /// - Parameters:
-    ///     - address: HTTP address of the Nextcloud host.
+    ///     - address: The address of the Nextcloud server, including the path of one which is installed in a subfolder, e.g. `https://example.com/nextcloud`.
     ///     - password: In most cases, this is the app password and not the account password.
-    ///     - user: The Nextcloud user name used to identify as.
+    ///     - user: The Nextcloud login name used to identify as, which can differ from the identifier of the account, see ``currentUser()``.
     ///     - session: A ``Requesting`` object (e.g. a `URLSession`) to use for network requests. Defaults to a new ephemeral `URLSession`. Let running calls end before you invalidate it, because one which fails can still send a request, such as that which removes the chunks of an upload, and an invalidated `URLSession` terminates the app then.
     ///     - webSocket: A ``WebSocketConnecting`` object (e.g. a `URLSession`) to open the `notify_push` WebSocket with, used by ``events(_:)`` with the ``ServerEventTransport/automatic`` transport on every platform but watchOS. It is a separate parameter from `session` only because a `URLSession` typed as `any Requesting` does not expose its WebSocket features. Defaults to a new ephemeral `URLSession`, matching `session`, since notify_push authenticates over the socket itself and needs no persistent cookie, credential, or cache storage.
     ///     - userAgent: The user agent to report as in HTTP request headers.
@@ -1163,14 +1173,13 @@ extension Server: Serving {
     ///
     /// | Type | Source | Destination | Force | Behavior |
     /// | - | - | - | - | - |
-    /// | File | Exists | Empty | `false` | Download to destination directory |
+    /// | File | Exists | No equally named local item | any | Download into the destination directory |
     /// | File | Exists | Contains file with same name | `false` | Cancel with conflict error |
     /// | File | Exists | Contains file with same name | `true` | Skip if the local file is unchanged or newer than the remote file, overwrite otherwise |
-    /// | File | Changed | Contains file with same name | `true` | Overwrite local file |
     /// | File | Exists | Contains directory with same name | any | Cancel with conflict error |
-    /// | Directory | Exists | Empty | `false` | Download content of source directory to destination directory |
+    /// | Directory | Exists | Empty or absent | any | Download content of source directory into destination directory |
     /// | Directory | Exists | Not empty | `false` | Cancel with conflict error |
-    /// | Directory | Exists | Not empty | `true` | Delete local items which are not present in the remote state or which are a file there and a folder here or the other way around, replace local files with the state of their remote counterparts, download locally missing files which exist in the remote state  |
+    /// | Directory | Exists | Not empty | `true` | Delete local items which are not present in the remote state or which are a file there and a directory here or the other way around, overwrite local files which differ from their remote counterparts unless they are newer, download files which are missing locally |
     /// | Directory | Contains names the local volume takes for the same one | any | any | Cancel with conflict error |
     ///
     /// A forced download of a directory deletes everything in the destination which the source does not contain, so the destination should hold nothing but the copy.
@@ -1194,18 +1203,22 @@ extension Server: Serving {
     ///     - source: The file or root directory to download.
     ///       This can be either a file or a directory.
     ///     - destination: The directory in the local file system to download to.
-    ///       For directory downloads, this directory is created automatically when it does not yet exist.
+    ///       For a single file, this directory has to exist. For a directory, it is created automatically when it does not yet exist, together with its parents.
     ///       The content of the source is placed directly into that directory.
     ///     - force: Whether the local state should be overwritten with the remote state or not. This is `false` by default.
     ///
     /// - Throws:
+    ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
+    ///     - ``RainmakerError/notFound`` when the source does not exist on the server.
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a file is downloaded and an equally named file already exists in the destination directory while `force` is `false`, or an equally named directory in any case.
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a directory is downloaded which contains names the local volume takes for the same one.
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a file behind a symbolic link is in the way of a directory, or the other way around. Everything which does not need its place has arrived by then.
     ///     - ``RainmakerError/directoryNotEmpty`` when a directory is downloaded into a non-empty directory while `force` is `false`.
     ///     - The error of the file system when a local item which has to go cannot be deleted. Everything which does not need its place has arrived by then.
     ///     - The error of the file system when an item cannot be written, for example into a directory without the permission for it or in place of a locked file. This ends the download at once, so the items after it do not arrive.
-    ///     - If the calling task is cancelled.
+    ///     - ``RainmakerError/enumeration(_:_:)`` when a directory in the destination cannot be read. Nothing is downloaded or deleted then.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response.
+    ///     - `URLError` with the code `cancelled` or `CancellationError` when the calling task is cancelled.
     ///
     public func download(_ source: String, to destination: URL, force: Bool = false) async throws {
         try requireCredentials()
@@ -1233,17 +1246,17 @@ extension Server: Serving {
     ///
     /// | Type | Source | Destination | Force | Behavior |
     /// | - | - | - | - | - |
-    /// | File | Exists | No equally named remote item | `false` | Upload into the destination directory |
+    /// | File | Exists | No equally named remote item | any | Upload into the destination directory |
     /// | File | Exists | Contains item with same name | `false` | Cancel with conflict error |
     /// | File | Exists | Contains file with same name | `true` | Skip if the remote file is unchanged or newer than the local file, overwrite otherwise |
-    /// | File | Changed | Contains file with same name | `true` | Overwrite remote file |
     /// | File | Exists | Contains directory with same name | `true` | Cancel with conflict error |
     /// | File | Larger than `chunkSize` | any | any | As above, but sent in chunks the server assembles |
-    /// | Directory | Exists | Empty or absent | `false` | Upload content of source directory into destination directory |
+    /// | Directory | Exists | Empty or absent | any | Upload content of source directory into destination directory |
     /// | Directory | Exists | Not empty | `false` | Cancel with conflict error |
-    /// | Directory | Exists | Not empty | `true` | Delete remote items which are not present in the local state or which are a file here and a folder there or the other way around, replace remote files with the state of their local counterparts, upload remotely missing files which exist in the local state |
+    /// | Directory | Exists | Not empty | `true` | Delete remote items which are not present in the local state or which are a file here and a directory there or the other way around, overwrite remote files which differ from their local counterparts unless they are newer, upload files which are missing remotely |
     ///
     /// A forced upload of a directory deletes everything in the destination which the source does not contain, so the destination should hold nothing but the copy.
+    /// An error ends the upload of a directory at once, so the files after it do not arrive. What the source does not contain is deleted only after every file has arrived, while a remote item which is of another kind in the source is deleted before the first file is sent.
     /// Without `force`, nothing is overwritten or deleted, not even a file which somebody else adds to the destination while the upload is running.
     /// With `force`, a file on the server is only overwritten in the version which is there when the upload of its local counterpart begins. When somebody else changes, deletes or adds it after that, it stays as they left it and the upload ends with ``RainmakerError/destinationChanged(_:)``, unless it is the very version which was to be uploaded. This does not cover what is changed directly on an external storage which the server is not set to check for changes, because the server does not notice it.
     ///
@@ -1273,21 +1286,23 @@ extension Server: Serving {
     ///     - source: The file or root directory in the local file system to upload.
     ///       This can be either a file or a directory.
     ///     - destination: The remote directory to upload into.
-    ///       For directory uploads, this directory is created automatically when it does not yet exist, while its parent has to exist.
+    ///       For a single file, this directory has to exist. For a directory, it is created automatically when it does not yet exist, while its parent has to exist.
     ///       The content of the source is placed directly into that directory.
     ///     - force: Whether the remote state should be overwritten with the local state or not. This is `false` by default.
     ///     - chunkSize: The size in bytes of the chunks a file larger than this is uploaded in. Defaults to ``defaultChunkSize``.
     ///
     /// - Throws:
+    ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the local source does not exist, or when a directory is uploaded and the parent of the remote destination does not exist.
+    ///     - ``RainmakerError/enumeration(_:_:)`` when a directory in the source cannot be read. Nothing is uploaded, overwritten or deleted then.
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when an equally named remote item already exists in the place of an uploaded file while `force` is `false`, even if it appeared only during the upload.
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a single file is uploaded and an equally named remote directory exists, whatever `force` is.
     ///     - ``RainmakerError/directoryNotEmpty`` when a directory is uploaded into a non-empty remote directory while `force` is `false`.
     ///     - ``RainmakerError/destinationChanged(_:)`` when somebody else changed, deleted or added a file on the server while its local counterpart was being uploaded and `force` is `true`.
     ///     - ``RainmakerError/sourceChanged(_:)`` when a file changed while it was being uploaded in chunks.
-    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `507` when the account's quota is exhausted.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `404` when a single file is uploaded into a remote directory which does not exist, or `507` when the account's quota is exhausted.
     ///     - `CocoaError` with the code `fileReadUnknown`, whose `filePath` names the file, when a file which has to be sent cannot be opened, or when the source is neither a file nor a directory but a pipe, a socket or a device. The server's version of the file stays as it is.
-    ///     - `URLError` with the code `cancelled` when the calling task is cancelled during a request, or `CancellationError` when it is cancelled between two of them.
+    ///     - `URLError` with the code `cancelled` or `CancellationError` when the calling task is cancelled.
     ///
     public func upload(_ source: URL, to destination: String, force: Bool = false, chunkSize: Int = Server.defaultChunkSize) async throws {
         try requireCredentials()
@@ -1320,7 +1335,10 @@ extension Server: Serving {
     ///     - path: The root directory to enter.
     ///     - recursively: Whether subdirectories should be traversed, too.
     ///
-    /// - Throws: Any error that might occur during the listing of a remote directory.
+    /// - Throws:
+    ///     - ``RainmakerError/credentialsRequired`` when no credentials are set. Only this error is thrown by the call itself, every other one by the iteration of the stream.
+    ///     - ``RainmakerError/notFound`` when nothing exists at the given path.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other unexpected server response.
     ///
     /// ## Usage
     ///
@@ -1397,7 +1415,9 @@ extension Server: Serving {
     ///
     /// - Throws:
     ///     - `CancellationError` when the calling task is cancelled before all items were found.
-    ///     - Any other error that might occur during the listing of a remote directory.
+    ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
+    ///     - ``RainmakerError/notFound`` when nothing exists at the given path.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other unexpected server response.
     ///
     public func enumerate(at path: String, recursively: Bool) async throws -> [Item] {
         var items = [Item]()
@@ -1423,7 +1443,11 @@ extension Server: Serving {
     ///
     /// - Returns: The metadata for the specific item identified by the given path.
     ///
-    /// - Throws: Any error that might occur during retrieval of the item properties.
+    /// - Throws:
+    ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
+    ///     - ``RainmakerError/notFound`` when nothing exists at the given path.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other unexpected server response.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer does not describe an ``Item``.
     ///
     public func info(_ path: String) async throws -> Item {
         try requireCredentials()
@@ -1481,7 +1505,8 @@ extension Server: Serving {
     /// Delete a remote item.
     ///
     /// Deleting a directory removes it together with all of its contents recursively.
-    /// On Nextcloud, deleted items are moved to the server-side trash bin and can be restored there.
+    /// The server moves a deleted item to the trash bin of the account, from which ``restore(_:)-(TrashItem)`` brings it back.
+    /// On a server without a trash bin, which the ``Trashing`` capability tells, the item is gone for good.
     ///
     /// - Parameters:
     ///     - path: The remote path of the file or directory to delete.
@@ -1530,8 +1555,8 @@ extension Server: Serving {
     ///
     /// - Parameters:
     ///     - source: The remote path of the file or directory to relocate.
-    ///     - destination: The remote target path. A differing last path component renames the item.
-    ///     - overwrite: Whether an item already present at the destination may be replaced.
+    ///     - destination: The remote path of the item after the move, including its name, rather than the directory to move it into. A differing last path component renames the item.
+    ///     - overwrite: Whether an item already present at the destination may be replaced. A directory there is deleted together with everything in it, also when a file takes its place.
     ///
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
@@ -1599,7 +1624,9 @@ extension Server: Serving {
     ///
     /// Restore a trashed item back to its original location.
     ///
-    /// The server always restores the item to its original location (``TrashItem/originalLocation``) regardless of the identifier passed.
+    /// The server restores the item to its ``TrashItem/originalLocation``.
+    /// When the directory it was in does not exist any more, or when the account may not add anything to it, the item goes into the root directory instead.
+    /// When its name is taken there, the server gives it another one, such as `Readme (restored).md`.
     ///
     /// - Parameters:
     ///     - id: The identifier of the trashed item to restore, as exposed by ``TrashItem/id``.
@@ -1650,6 +1677,8 @@ extension Server: Serving {
     /// - Parameters:
     ///     - item: The trashed item to restore.
     ///
+    /// - Throws: The same errors as ``restore(_:)-(String)``.
+    ///
     public func restore(_ item: TrashItem) async throws {
         try await restore(item.id)
     }
@@ -1658,6 +1687,7 @@ extension Server: Serving {
     /// Permanently empty the entire trash bin.
     ///
     /// This removes every trashed item and cannot be undone.
+    /// An administrator can forbid it, which ``Trashing/deleteFromTrash`` tells in advance. The server answers with `403` then.
     ///
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
@@ -1683,7 +1713,7 @@ extension Server: Serving {
     /// Begin a login flow, which yields an app password once the user granted access in a browser.
     ///
     /// This is the first step of the [login flow v2](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/LoginFlow/index.html), which needs no credentials and is therefore available on a ``Server`` created without ``user`` and ``password``.
-    /// Present ``LoginFlow/entry`` to the user in a browser, then call ``poll(_:)`` with the returned ``LoginFlow`` repeatedly until it returns a ``LoginResult``.
+    /// Present ``LoginFlow/entry`` to the user in a browser, then pass the returned ``LoginFlow`` to ``awaitGrant(of:interval:deadline:)``, which waits for the ``LoginResult``, or call ``poll(_:)`` repeatedly in a loop of your own.
     /// The server forgets a flow 20 minutes after it began, so a client should stop polling by then and begin a new flow if the user still wants to log in.
     ///
     /// This is a single request which runs within the calling task, so cancelling that task cancels it.
@@ -1770,10 +1800,15 @@ extension Server: Serving {
     ///
     /// Works with or without credentials: when this ``Server`` was created without a user name and password the capabilities are fetched anonymously, which returns the subset of capabilities the server exposes to unauthenticated clients.
     /// When credentials are present the full, account-scoped set is returned.
+    /// Many releases of Nextcloud answer refused credentials of an account with two-factor authentication with the anonymous subset instead of an error, so call ``currentUser()`` to check credentials.
     ///
     /// - Returns: A ``CapabilitySet`` exposing the server ``Version`` and the advertised capabilities, queryable via ``CapabilitySet/get(_:)``.
     ///
-    /// - Throws: ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal, or any error that might occur during retrieval.
+    /// - Throws:
+    ///     - ``RainmakerError/notFound`` when the server answers `404`, for example because the address does not point to the root of a Nextcloud server.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `401` when the server rejects the credentials or `503` during maintenance.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal.
+    ///     - Any other error that might occur during retrieval.
     ///
     public func capabilities() async throws -> CapabilitySet {
         logger.debug("Fetching server capabilities...")
@@ -1825,6 +1860,8 @@ extension Server: Serving {
     ///
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
+    ///     - ``RainmakerError/notFound`` when the server answers `404`, for example because the address does not point to the root of a Nextcloud server.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `401` when the server rejects the credentials.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal.
     ///     - Any other error that might occur during retrieval.
     ///
@@ -1865,7 +1902,7 @@ extension Server: Serving {
     ///
     /// This is a single request without any state, so it can be called on its own, for example once after a login flow completed, and cancelling the calling task cancels it.
     ///
-    /// - Returns: The account as a ``User`` with its identifier and its display name, which the server falls back to the identifier for when the account has no display name of its own.
+    /// - Returns: The account as a ``User`` with its identifier and its display name, which is the identifier again when the account has no display name of its own.
     ///
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
@@ -1909,7 +1946,7 @@ extension Server: Serving {
     ///
     /// These are provided by the server's bundled notifications app, which is not necessarily installed or enabled. Whether it is available can be checked in advance via the ``Notifications`` capability, e.g. `try await capabilities().contains(Notifications.self)`. When the app is unavailable the underlying endpoint does not exist and this call throws ``RainmakerError/notFound``.
     ///
-    /// Downstream projects can derive whether there are any notifications and how many from the returned array via `isEmpty` and `count`.
+    /// The server returns the 25 newest notifications at most, so there can be more of them than the returned array holds.
     ///
     /// Credentials are required: notifications are user-scoped and the underlying OCS endpoint rejects unauthenticated requests.
     ///
@@ -1918,6 +1955,7 @@ extension Server: Serving {
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the notifications app is not available on the server.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `401` when the server rejects the credentials.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal.
     ///     - Any other error that might occur during retrieval.
     ///
@@ -2069,8 +2107,9 @@ extension Server: Serving {
     /// This is what a client shows as the recent history of a conversation, for example a widget rendering the last few messages under a conversation's name: each returned ``ChatMessage`` carries the ``ChatMessage/message`` with its `{placeholder}` markers, the ``ChatMessage/messageParameters`` resolving them, the ``ChatMessage/actorDisplayName`` of who sent it, its ``ChatMessage/timestamp``, ``ChatMessage/reactions`` and whether it was deleted.
     ///
     /// The messages come back in the order the server sends them, newest first, so a client rendering them chronologically reverses the array. The newest of them is usually the conversation's ``Conversation/lastMessage``.
+    /// System messages are among them and count towards `limit`, such as those saying that somebody joined, reacted, or edited or deleted a message. ``ChatMessage/systemMessage`` is not empty for them, and Talk asks clients not to show some of them, such as `"message_edited"` and `"message_deleted"`.
     /// The server caps `limit` at 200 on the releases this library supports, so asking for more silently returns fewer.
-    /// The request sends `lookIntoFuture=0`, so the server loads the latest messages without polling for new ones and leaves the read marker, the notifications and the user status online untouched, which is what lets a client poll for the latest messages without clearing the conversation's unread state.
+    /// The request sends `lookIntoFuture=0`, so the server loads the latest messages without polling for new ones and leaves the read marker, the notifications and the online status of the user untouched, which is what lets a client poll for the latest messages without clearing the conversation's unread state.
     ///
     /// This is a single request without any state, and cancelling the calling task cancels it.
     ///
@@ -2087,6 +2126,7 @@ extension Server: Serving {
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when no such conversation exists, the account does not take part in it, or the Talk app is not available on the server. The server answers `404` in all of those cases, so they are deliberately not told apart.
+    ///     - ``RainmakerError/readOnly`` when the account may not use Talk, because the server answers `403` then.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `412` while the conversation's lobby keeps the account out.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the server answers with something other than a list of messages.
     ///     - Any other error that might occur during retrieval.
@@ -2125,7 +2165,7 @@ extension Server: Serving {
     ///
     /// This asks the server's autocompletion the way the Talk clients do when a new conversation is started, so that the server ranks and filters the results for that purpose. Only user accounts are searched, which is the kind the server searches for unless told otherwise, so groups, teams and email addresses never appear.
     ///
-    /// What the server reveals is up to its sharing settings: an administrator can turn the enumeration of users off, in which case only a full match of a name, an identifier or an email address is found, or limit it to people sharing a group with the account or in its phone book. The server returns at most ten users, exact matches first.
+    /// What the server reveals is up to its sharing settings: an administrator can turn the enumeration of users off, in which case only a full match of a name, an identifier or an email address is found, or limit it to people sharing a group with the account or in its phone book. Exact matches come first. The server usually returns no more than ten users, so a longer term can find somebody who is missing, and it never returns the account itself.
     /// The display name is the label the server shows for a match, which can carry a disambiguating suffix such as an email address in parentheses when the term matched one of the user's additional email addresses.
     ///
     /// This is a single request without any state, and cancelling the calling task cancels it.
@@ -2270,15 +2310,31 @@ extension Server: Serving {
     ///
     /// Send a local file into a Nextcloud Talk conversation as the authenticated user, optionally with a caption.
     ///
-    /// The file is uploaded into the account's files first, into the folder Talk keeps for what the account sends into this conversation, and then posted as a message which other participants can open the file from. That folder is shared with the conversation, so the file stays in the account's files and counts towards its quota.
-    /// The server keeps the name of the file and appends a number to it when the folder already holds one of the same name.
+    /// The file is uploaded into a private draft folder in the account's files first, which nobody else sees.
+    /// Talk then moves it into a folder it shares with the conversation and posts a message the other participants can open the file from.
+    /// The file stays in the account's files and counts towards its quota.
+    /// The server keeps the name of the file and appends a number to it when the shared folder already holds one of the same name.
     ///
     /// This requires Talk 24 or later with its folders per conversation enabled, which ``Talk/storesAttachmentsPerConversation`` tells in advance, e.g. `try await capabilities().get(Talk.self)?.storesAttachmentsPerConversation == true`. Older releases only offer an earlier way of sending a file, which this method deliberately does not fall back to.
     ///
-    /// A conversation federated from another server cannot receive files this way, which its server answers with `406`.
+    /// A conversation federated from another server cannot receive files this way, which the account's server answers with `406`.
     ///
-    /// Three steps run in turn, each within the calling task: a request which asks the server for a private draft folder, the upload of the file into it, and a request which moves the file from there into the shared folder and posts the message. Nobody but the account sees the draft folder, and the file is deleted from it again when posting the message fails or the sending is cancelled before the server moved it, while a file the server moved before failing stays in the shared folder without a message. That is what happens to a caption which makes the stored message exceed 32000 characters, a limit the server counts after escaping the caption, which turns every character beyond plain ASCII into six characters or more, so a caption should stay well below it. A cancelled sending ends after that removal, or after ten seconds without an answer, twenty for a file sent in chunks. A file whose message reached the server before the cancellation can be sent all the same, and one the server is still storing at that moment can stay in the draft folder.
-    /// The name of the file in the draft folder is derived from the conversation, the file name, the size and the modification date, so that sending the same file again after a failure overwrites the draft left behind rather than adding another one, while two sends of the same file into the same conversation at the same time share one draft, so that one or both of them can fail, for example with ``RainmakerError/notFound``, ``RainmakerError/destinationChanged(_:)`` or ``RainmakerError/unexpectedStatus(code:)`` with `423`.
+    /// Three steps run in turn within the calling task: a request which asks the server for the draft folder, the upload of the file into it, and a request which makes the server move the file into the shared folder and post the message.
+    ///
+    /// When posting the message fails or the sending is cancelled, the file is deleted from the draft folder again, which moves it to the trash bin.
+    /// A file the server has already moved by then stays in the shared folder, without a message when posting failed after the move.
+    /// After any other failure of the upload, the file can stay in the draft folder until the same file is sent again.
+    ///
+    /// Posting fails after the move when a caption makes the stored message exceed 32000 characters.
+    /// The server counts them after escaping the caption, which turns every character beyond plain ASCII into six characters or more, so a caption should stay well below that limit.
+    ///
+    /// A cancelled sending ends once the file is deleted from the draft folder, at the latest after ten seconds, or after twenty for a file sent in chunks.
+    /// A message which reached the server before the cancellation can be posted all the same, and a file the server is still storing at that moment can stay in the draft folder.
+    ///
+    /// The name of the file in the draft folder is derived from the conversation, the file name, the size and the modification date.
+    /// Sending the same file again after a failure therefore reuses or replaces the draft left behind rather than adding another one.
+    /// Two sends of the same file into the same conversation at the same time share one draft, so one or both of them can fail, for example with ``RainmakerError/notFound``, ``RainmakerError/destinationChanged(_:)`` or ``RainmakerError/unexpectedStatus(code:)`` with `423`.
+    ///
     /// A file larger than ``defaultChunkSize`` is uploaded in chunks, exactly as ``upload(_:to:force:chunkSize:)`` does.
     ///
     /// - Parameters:
@@ -2292,6 +2348,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/readOnly`` when the conversation is read-only or the account may not chat in it.
     ///     - ``RainmakerError/insufficientStorage`` when the account's quota does not leave room for the file.
     ///     - ``RainmakerError/sourceChanged(_:)`` when the file changes while it is uploaded in chunks.
+    ///     - ``RainmakerError/destinationChanged(_:)`` when the same file is sent into the same conversation at the same time.
     ///     - `CocoaError` with the code `fileReadUnknown` when the file cannot be opened, or when `source` is a pipe, a socket or a device.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `501` when an administrator turned off the folders per conversation, `412` while the conversation's lobby keeps the account out, or `406` for a federated conversation.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the server does not answer with the draft folder.
@@ -2359,7 +2416,7 @@ extension Server: Serving {
     ///
     /// Only two sizes exist, which is what ``AvatarSize`` models: the endpoint rounds any other value to one of them and logs the request as deprecated.
     ///
-    /// Each call bypasses the local HTTP cache, because the server permits caching these responses for a day even when the picture changes sooner. Cache the returned image between displays and refresh it on a bounded lifetime, keying entries by server, user, size and appearance. The endpoint publishes no version marker for an avatar, so there is nothing cheaper to compare against.
+    /// Each call bypasses the local HTTP cache, because the server permits caching these responses for a day even when the picture changes sooner. Cache the returned image between displays and refresh it on a bounded lifetime, keying entries by server, account, user, size and appearance, because a user can limit who sees their picture. The endpoint publishes no version marker for an avatar, so there is nothing cheaper to compare against.
     ///
     /// This is a front page route rather than an OCS or app one, and the server marks it as public. Credentials are required here regardless: an instance may be configured to refuse anonymous requests outright, and asking as the signed-in account is what makes the call behave the same on every instance rather than only on the permissive ones.
     ///
@@ -2372,7 +2429,7 @@ extension Server: Serving {
     ///
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
-    ///     - ``RainmakerError/notFound`` when no such user exists or the server refused to resolve one. The server answers `404` for both, so they are deliberately not told apart.
+    ///     - ``RainmakerError/notFound`` when no such user exists or the server refused to resolve one. The server answers `404` for both, so they are deliberately not told apart. From Nextcloud 33.0.12, 34.0.7 and 35.0.4 on, the server answers with a generated picture for a user it does not know, so a picture does not prove that a user exists.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the server does not state the type of the image it sent.
     ///     - Any other error that might occur during retrieval.
@@ -2440,7 +2497,7 @@ extension Server: Serving {
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the collectives app is not available on the server.
-    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `403` when the app is installed but not permitted for this user.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `412` when the app is installed but not enabled for this user.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal.
     ///     - Any other error that might occur during retrieval.
     ///
@@ -2528,7 +2585,9 @@ extension Server: Serving {
     ///
     /// Activities are what the server logs about everything happening in an account: files being created, changed and shared, calendar events being scheduled, security relevant events and whatever else an installed app contributes. They are provided by the server's bundled activity app, which is not necessarily installed or enabled. Whether it is available can be checked in advance via the ``Activity`` capability, e.g. `try await capabilities().contains(Activity.self)`. When the app is unavailable the underlying endpoint does not exist and this call throws ``RainmakerError/notFound``.
     ///
-    /// The server never returns the whole stream at once, so this returns a single ``ActivityPage`` and leaves paging to the caller: request the next page by passing the previous page's ``ActivityPage/lastGiven`` as `since`, until a page comes back with no ``ActivityPage/items``. Detecting whether anything new happened instead is a matter of comparing ``ActivityPage/firstKnown`` against the value remembered from an earlier call, which is how this pairs with ``ServerEvent/activities``.
+    /// The server never returns the whole stream at once, so this returns a single ``ActivityPage`` and leaves paging to the caller: request the next page by passing the previous page's ``ActivityPage/lastGiven`` as `since`, or its highest ``ActivityItem/id`` with ``ActivitySort/oldestFirst``, until a page comes back with no ``ActivityPage/items``. Detecting whether anything new happened instead is a matter of comparing ``ActivityPage/firstKnown`` against the value remembered from an earlier call, which is how this pairs with ``ServerEvent/activities``.
+    ///
+    /// Narrowing the stream down to a single object with `objectType` and `objectId` has a side effect: from Nextcloud 32.0.10, 33.0.4 and 34.0.0 on, the server marks the notifications about the returned activities as processed, so ``notifications()`` does not return them afterwards.
     ///
     /// Credentials are required: activities are user-scoped and the underlying OCS endpoint rejects unauthenticated requests.
     ///
@@ -2546,6 +2605,7 @@ extension Server: Serving {
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the activity app is not available on the server or the requested filter does not exist.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `401` when the server rejects the credentials.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal.
     ///     - Any other error that might occur during retrieval.
     ///
@@ -2622,6 +2682,7 @@ extension Server: Serving {
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the activity app is not available on the server.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `401` when the server rejects the credentials.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer is not what Nextcloud sends, such as the page of a login portal.
     ///     - Any other error that might occur during retrieval.
     ///
@@ -2827,7 +2888,7 @@ extension Server: Serving {
     /// - Throws:
     ///     - ``RainmakerError/loginFlowTimedOut`` when the deadline elapses before the user grants the flow.
     ///     - Any error ``poll(_:)`` throws before the server answered a poll for the first time.
-    ///     - `CancellationError` when the calling task is cancelled while sleeping between two polls.
+    ///     - `URLError` with the code `cancelled` when the calling task is cancelled during a request, or `CancellationError` when it is cancelled between two polls.
     ///
     public func awaitGrant(of flow: LoginFlow, interval: TimeInterval = 1, deadline: TimeInterval = 1200) async throws -> LoginResult {
         /// The seconds of a clock which a change of the time on the device does not affect and which, unlike the system uptime, runs on while the device sleeps, as the lifetime of the flow does.
@@ -2862,7 +2923,9 @@ extension Server: Serving {
     ///
     /// Exchange the one-time token this ``Server`` authenticates with for a permanent app password.
     ///
-    /// This is the second step of a login through a QR code of the server web UI, which hands a client a one-time token instead of an app password: the client creates a ``Server`` whose ``user`` is the login name and whose ``password`` is the one-time token from the scanned payload, and calls this method once to mint the permanent app password.
+    /// This is the second step of a login through a QR code of the web interface which holds a one-time token instead of an app password.
+    /// The text of such a code starts with `nc://onetime-login/`. One which starts with `nc://login/` holds a permanent app password, which needs no exchange and which the server refuses here.
+    /// The client creates a ``Server`` whose ``user`` is the login name and whose ``password`` is the one-time token from the scanned code, and calls this method once to get the permanent app password.
     /// The token is single-use and lives at least 120 seconds, so the exchange must happen exactly once and soon after the code was scanned; the one-time token is discarded afterwards and never stored.
     /// Any other request with the token uses it up as well, so a client calls ``capabilities()`` on a ``Server`` without credentials before the exchange, never on this one.
     /// An answer which gets lost on its way uses the token up as well, so the user needs a new code then.
@@ -2922,7 +2985,7 @@ extension Server: Serving {
     /// This targets the self-service `DELETE /ocs/v2.php/core/apppassword` endpoint: the server resolves which app password to revoke from the authenticated request itself, so no identifier is passed or needed.
     /// Because ``Server/user`` and ``Server/password`` are immutable, calling this does not by itself make this ``Server`` instance unusable; it is the caller's responsibility to discard the ``Server`` (and any persisted copy of ``Server/password``) once this call returns.
     ///
-    /// A `401 Unauthorized` response means the app password was already invalid (e.g. revoked elsewhere, or marked for ``confirmWipe()``) before this request could even reach the server; a `403 Forbidden` response means the session was not authenticated with an app password at all. Both, like any other non-success response, are surfaced as ``RainmakerError/unexpectedStatus(code:)`` rather than tolerated here: whether such failures should still be treated as an effective local sign-out is a decision left to the caller.
+    /// A `401 Unauthorized` response means that the app password was invalid already, because it was revoked elsewhere or because the server demands a wipe, see ``isWipeRequested()``. A `403 Forbidden` response means that this ``Server`` does not authenticate with an app password at all. Both, like any other non-success response, are surfaced as ``RainmakerError/unexpectedStatus(code:)`` rather than tolerated here: whether such failures should still be treated as an effective local sign-out is a decision left to the caller.
     ///
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.

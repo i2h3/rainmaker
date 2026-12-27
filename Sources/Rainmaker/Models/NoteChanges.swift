@@ -66,6 +66,7 @@ public struct NoteChanges: Model, Hashable {
     /// This is measured on the server's clock, which is what the server prunes against, so a device whose clock is off can neither miss nor repeat changes by using it.
     /// Every chunk of one chunked retrieval carries the same value, because the server keeps the moment the first chunk was requested in the ``chunkCursor``.
     /// The server only sends whole seconds and keeps every note which changed in the very second it names, so reusing it never skips a change made while the response was being built.
+    /// Every note whose change the server recorded while it was answering is therefore sent in full once more by the next call. After a first synchronization, that can be every note the account has.
     /// This is `nil` when the header is absent or is not an HTTP date, which the notes app never causes on its own.
     ///
     public let lastModified: Date?

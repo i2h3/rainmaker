@@ -29,16 +29,18 @@ public struct ActivityPage: Model {
     public let items: [ActivityItem]
 
     ///
-    /// The identifier of the newest activity the server knows about. `nil` whenever the server did not report it, which is the common case for every page but the first.
+    /// The identifier of the first activity of the whole stream in the requested order, regardless of the filter: the newest one with ``ActivitySort/newestFirst``, the oldest one with ``ActivitySort/oldestFirst``. `nil` when the server did not report it, which is the common case for every page but the first.
     ///
-    /// This corresponds to the server's `X-Activity-First-Known` header, which the server only sends when it did not recognize the requested cursor, so above all when a request carries no `since` argument at all. A page fetched by passing a previous page's ``lastGiven`` therefore usually leaves this `nil` even though it has activities. It is emitted for an empty page too, as long as the cursor was absent or unrecognized.
+    /// This corresponds to the server's `X-Activity-First-Known` header. The server sends it when `since` is `0`, and before Nextcloud 35.0.4 also when it does not know the activity `since` names. A page retrieved by passing a previous page's ``lastGiven`` therefore usually leaves this `nil`.
     ///
-    /// Because of that this is not a page-independent newest-identifier field to be read off any response. Use it to learn the newest identifier from a request made without a cursor, and do not treat `nil` as a statement about the stream.
+    /// Use it to learn the newest identifier from a request without a cursor in the default order, and do not treat `nil` as a statement about the stream.
     ///
     public let firstKnown: Int?
 
     ///
-    /// The identifier of the last activity in this page, to be passed as the `since` argument to retrieve the following one. `nil` when the server did not report it, which is the case for an empty page.
+    /// The identifier of the last activity the server read for this page, to be passed as the `since` argument to retrieve the following one. With ``ActivitySort/oldestFirst`` some releases report another one, see there.
+    ///
+    /// For an empty page it is `nil` or `0`, depending on the server. Look at ``items`` to find the end of the stream, because passing `0` as `since` starts over at the beginning.
     ///
     /// This corresponds to the server's `X-Activity-Last-Given` header.
     ///

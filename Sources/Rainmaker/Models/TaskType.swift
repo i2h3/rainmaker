@@ -81,7 +81,7 @@ public extension TaskType {
     static let textToSpeech = "core:text2speech"
 
     ///
-    /// The identifier of answering spoken input with speech, which is what Nextcloud Assistant schedules for a voice message.
+    /// The identifier of answering spoken input with speech, which is what Nextcloud Assistant schedules for a voice message unless Context Agent is installed.
     ///
     static let audioToAudioChat = "core:audio2audio:chat"
 }

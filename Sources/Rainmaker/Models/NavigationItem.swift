@@ -6,12 +6,11 @@ import Foundation
 ///
 /// A single entry in the apps navigation a Nextcloud server advertises for the authenticated user.
 ///
-/// These are the server apps (e.g. Files, Photos, Activity) which a client can surface in its own
-/// navigation. The ``href`` is a path relative to the server address.
+/// These are the server apps (e.g. Files, Photos, Activity) which a client can surface in its own navigation, and ``href`` is the address each of them opens.
 ///
 public struct NavigationItem: Model, Hashable, Identifiable, Decodable {
     ///
-    /// The unique identifier of the app, e.g. `"files"`.
+    /// The unique identifier of the entry, e.g. `"files"`, which is that of its app for most entries, see ``app``.
     ///
     public let id: String
 
@@ -21,12 +20,14 @@ public struct NavigationItem: Model, Hashable, Identifiable, Decodable {
     public let order: Int
 
     ///
-    /// The path of the app relative to the server address, e.g. `"/apps/files/"`.
+    /// The address of the app, which is a path from the root of the host, e.g. `"/apps/files/"`, or a complete address, e.g. `"https://cloud.example.com/apps/spreed/"` for Talk.
+    ///
+    /// The path already contains the subfolder a server is installed in, so resolve it with `URL(string:relativeTo:)` against ``Server/address`` rather than appending it.
     ///
     public let href: String
 
     ///
-    /// The path of the app icon relative to the server address, e.g. `"/apps/files/img/app.svg"`.
+    /// The path of the app icon from the root of the host, e.g. `"/apps/files/img/app.svg"`, to be resolved like ``href``.
     ///
     public let icon: String
 

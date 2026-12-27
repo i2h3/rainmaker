@@ -9,38 +9,84 @@
 [![Tests](https://github.com/i2h3/rainmaker/actions/workflows/test.yml/badge.svg)](https://github.com/i2h3/rainmaker/actions/workflows/test.yml)
 [![REUSE](https://api.reuse.software/badge/github.com/i2h3/rainmaker)](https://api.reuse.software/info/github.com/i2h3/rainmaker)
 
-A simple Swift library and CLI to access [Nextcloud](https://www.nextcloud.com) programmatically: files, notifications, activities, notes (including incremental and chunked synchronization, summaries without their text, conflict detection, attachments, and helpers which predict a note's title and category and reference attachments from its content the way the notes and Text apps do), collectives, Talk conversations (listing them with their last message, reading their latest messages, starting one-to-one conversations with users found by a search, and sending messages and files into them), Nextcloud Assistant's chat (sessions, messages including voice messages, and awaiting answers), the server's AI task processing and the current user.
-The library keeps no state between calls and needs no synchronization engine, so it suits a single action such as one of Shortcuts as well as a client keeping its own copy of an account's data.
-For further information, see [the documentation which is built from the source code and deployed to GitHub pages](https://i2h3.github.io/rainmaker/). 
+A simple Swift library and command line tool to access [Nextcloud](https://www.nextcloud.com) programmatically:
+
+- **Files**, including the trash bin.
+- **Accounts**: logging in through a browser or a QR code, app passwords, wiping a device, the current user, other users and their avatars.
+- **Server**: its status, capabilities and apps, and a stream of changes.
+- **Activities**, **notifications** and **collectives**.
+- **Notes**: incremental and chunked synchronization, summaries without their text, conflict detection, attachments, and helpers which predict a note's title and category and reference its attachments the way the notes and Text apps do.
+- **Talk**: conversations with their last message, the latest messages of one, one-to-one conversations with users found by a search, and sending messages and files.
+- **Nextcloud Assistant**: chat sessions, text and voice messages, and awaiting answers.
+- **AI tasks** of the server's task processing.
+
+The tool `rainmaker-cli` covers most of this, but neither Nextcloud Assistant nor AI tasks.
+
+The library keeps no state between calls and needs no synchronization engine, so it suits a single action in Shortcuts as well as an app which keeps its own copy of an account's data.
+For further information, see [the documentation which is built from the source code and deployed to GitHub Pages](https://i2h3.github.io/rainmaker/).
 
 ## Requirements
 
 - Swift 6.2.3 or newer.
-- iOS 15, macOS 12, tvOS 15, visionOS 1 or watchOS 8 or newer.
-- A Nextcloud server. Every release is verified against the versions listed in `ServerVersion` in `Sources/RainmakerTestServerTags/`, currently Nextcloud 31, 32, 33, 34 and 35.
-- For the notes features, the notes app serving its API in version 1.4 or newer, which it does since release 4.12.3. Deleting attachments and keeping them in a folder per note require release 6.1.0 or newer.
+- iOS 15, macOS 12, tvOS 15, visionOS 1 or watchOS 8, or newer.
+- A Nextcloud server. Every release of Rainmaker is verified against Nextcloud 31, 32, 33, 34 and 35, the versions listed in `ServerVersion` in `Sources/RainmakerTestServerTags/`.
+- For logging in through a QR code which holds a one-time token, Nextcloud 33 or newer.
+- For the notes features, the notes app 4.12.3 or newer, which serves version 1.4 of its API. Deleting attachments and keeping them in a folder per note require release 6.1.0 or newer.
 - For sending files into a Talk conversation, Talk 24 or newer with its folders per conversation enabled, which `Talk.storesAttachmentsPerConversation` tells.
-- For the Assistant features, the Assistant app, which the `Assistant` capability tells, and AI providers for the task types its features are built on, which `Server.taskTypes()` lists. They are verified against Nextcloud 35 with Assistant 4.3.0.
+- For the Assistant features, Nextcloud 35 or newer with the Assistant app 4.0.0 or newer, or 4.3.0 or newer for searching messages, which the `Assistant` capability tells, and AI providers for the task types its features are built on, which `Server.taskTypes()` lists. They are verified against Nextcloud 35 with Assistant 4.3.0.
+
+## Getting Started
+
+Add the package to your Xcode project or package manifest, and its product `Rainmaker` to your target:
+
+```swift
+.package(url: "https://github.com/i2h3/rainmaker", from: "6.0.0")
+```
+
+Create a `Server` with an app password rather than the password of the account, and call its methods:
+
+```swift
+import Foundation
+import Rainmaker
+
+let server = Server(address: URL(string: "https://cloud.example.com")!, password: "app password", user: "alice")
+let items: [Item] = try await server.enumerate(at: "/", recursively: false)
+print(items.map(\.path))
+```
+
+The tool runs from a clone of this repository and describes its commands and options itself:
+
+```bash
+swift run rainmaker-cli --help
+```
 
 ## Transferring Files
 
 `Server.download(_:to:force:)` and `Server.upload(_:to:force:chunkSize:)`, which the commands `download` and `upload` of `rainmaker-cli` call, copy a file or the content of a folder into a destination folder:
 
+- The destination folder has to exist for a single file. For a folder, it is created when it is missing, on the server only when its parent exists.
 - Without `force`, nothing is overwritten or deleted. A file which already exists and a folder which is not empty are refused.
 - With `force`, **everything in the destination which the source does not contain is deleted** when a folder is transferred, and a file which changed is overwritten, unless the one in the destination is newer. This is why the commands demand a `--destination` along with `--force`.
-- A forced upload overwrites a file on the server only in the version which is there when the upload of that file begins. When somebody else changes, deletes or adds the file after that, it stays as they left it and the upload ends with an error. Another upload compares both versions anew: it keeps the one on the server without an error when it is newer, and overwrites it otherwise.
+- When somebody else changes, deletes or adds a file on the server while it is being uploaded with `force`, it stays as they left it and the upload ends with an error. Another upload keeps their version without an error when it is newer, and overwrites it otherwise.
 - A single file never takes the place of a folder of the same name, also with `force`.
-- A symbolic link stands for what it leads to. An upload of a folder leaves out links to other folders and to nothing, and keeps what the server has in their place. A download follows links in the destination and deletes nothing behind them. A destination which is a link itself stands for the folder it leads to, so with `force`, everything else in there is deleted.
+- A symbolic link stands for what it leads to. An upload of a folder leaves out broken links and links to other folders, and keeps what the server has in their place. A download follows links in the destination and deletes nothing behind them. A destination which is a link itself stands for the folder it leads to, so with `force`, everything else in there is deleted.
 - A folder with names the local volume takes for the same one, such as `Photo.jpg` and `photo.jpg` on most Macs, is not downloaded.
 - An upload sends only regular files. A pipe, a socket or a device is refused as the source and left out of a folder, and a file which cannot be read ends the upload before the server's version of it changes.
-- An upload which ends with a timeout, a lost connection, a cancellation or an unexpected status can leave open what the server holds, because it may still finish the upload: the new file, the old one or one which is cut off. Only the size and the date of the uploaded file prove that it has arrived. The old ones, or no file at all, prove nothing, because the server updates them last. Give it as long as the upload itself does, which is up to 30 minutes, and then upload the file again. When the size is neither the old one nor the new one by then, delete the file on the server first, unless somebody else has changed it, because even a forced upload skips it. The error does not name the file, so compare all files after the upload of a folder. `rainmaker-cli list --recursive true --output-format json` shows their sizes and dates, the latter in seconds since 1 January 2001 UTC.
-- A file dated before 2 January 1970 gets the upload time on the server, whose copy counts as newer from then on. A changed version which keeps such a date, as every file of a Nix store does, is therefore not uploaded any more, also with `force` and without an error.
+- A file dated before 2 January 1970 gets the upload time on the server, whose copy counts as newer from then on. A changed version which keeps such a date, as every file of a Nix store does, is therefore not uploaded, also with `force` and without an error.
+
+An upload which ends with a timeout, a lost connection, a cancellation or an unexpected status can leave open what the server holds: the new file, the old one or one which is cut off. The server may still finish the upload:
+
+- Only the size and the date of the uploaded file prove that it has arrived. The server updates them last, so the old ones, or no file at all, prove nothing.
+- Give the server as long as the upload itself does, which is up to 30 minutes, and then upload the file again.
+- When the size is neither the old one nor the new one by then, delete the file on the server first, unless somebody else has changed it, because even a forced upload skips it.
+- The error does not name the file, so compare all files after the upload of a folder. `rainmaker-cli list --recursive true --output-format json` shows their sizes and dates, the latter in seconds since 1 January 2001 UTC.
 
 ## Testing
 
-The test suite uses static fixtures committed under `Tests/RainmakerTests/Responses/` and isolated request doubles, so `swift test` needs no server and runs on every platform.
+The test suite uses static fixtures committed under `Tests/RainmakerTests/Responses/` and isolated request doubles, so `swift test` needs no server.
+The tests of the library also run in the simulators of the other platforms, through `xcodebuild` and the scheme `Rainmaker-Package`.
 
-Most of these fixtures are generated automatically by the `record-fixtures` subcommand of `rainmaker-cli` (macOS with Docker only, never run in CI). It deploys ephemeral Nextcloud containers via [NextcloudContainerManager](https://github.com/i2h3/nextcloud-container-manager), installs the apps whose fixtures depend on them from the Nextcloud app store, records the test suite against them, and verifies the captures replay without a server:
+Most of these fixtures are generated by the `record-fixtures` subcommand of `rainmaker-cli` (macOS with Docker only, never run in CI). It deploys ephemeral Nextcloud containers via [NextcloudContainerManager](https://github.com/i2h3/nextcloud-container-manager), installs the apps the fixtures depend on from the Nextcloud app store and GitHub, records the test suite against the containers, and verifies that the captures replay without a server:
 
 ```bash
 # Regenerate fixtures for all supported versions, then review and commit the diff.
@@ -58,12 +104,11 @@ See [LICENSE](LICENSE).
 
 ## Contributing
 
-[SwiftFormat](https://github.com/nicklockwood/SwiftFormat) was introduced into this project.
-Before submitting a pull request, please ensure that your code changes comply with the currently configured code style.
-You can run the following command in the root of the package repository clone:
+The code is formatted with [SwiftFormat](https://github.com/nicklockwood/SwiftFormat).
+Before submitting a pull request, run this command in the root of your clone:
 
 ```bash
 swift package plugin --allow-writing-to-package-directory swiftformat --verbose --cache ignore
 ```
 
-Also, there is a GitHub action run automatically which lints code changes in pull requests.
+A GitHub action checks the format in every pull request which changes Swift code.

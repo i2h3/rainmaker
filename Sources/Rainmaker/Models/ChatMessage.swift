@@ -9,9 +9,9 @@ import Foundation
 /// Every ``Conversation`` listed through ``Server/conversations()`` carries one as its ``Conversation/lastMessage``, unless the server leaves the field out, which it does when nothing has been sent in the conversation yet or the account may not see the message, for example behind a lobby or in a sensitive conversation. It is what a client shows as the one-line preview under a conversation's name, which is why ``message`` keeps the `{placeholder}` markers the server puts where a mention or a shared file belongs and ``messageParameters`` carries what each marker stands for.
 /// The latest messages of a conversation are loaded as values of this type through ``Server/messages(ofConversation:limit:)``.
 ///
-/// A message of a federated conversation, one hosted on another server, is taken by this server from its cached copy of the remote message, which carries no ``id`` and no ``reactions``; both are `nil` there.
+/// The ``Conversation/lastMessage`` of a federated conversation, one hosted on another server, is taken by this server from its cached copy of the remote message, which carries no ``id`` and no ``reactions``; both are `nil` there.
 ///
-/// The server sends more about a message than is modelled here, such as `deleted`, `isReplyable`, `referenceId`, `expirationTimestamp`, `markdown` and `threadId`; those fields stay ignored.
+/// The server sends more about a message than is modeled here, such as `deleted`, `isReplyable`, `referenceId`, `expirationTimestamp`, `markdown` and `threadId`; those fields stay ignored.
 ///
 /// A message is usually decoded from a server's response as part of a ``Conversation``, but ``init(id:actorType:actorId:actorDisplayName:timestamp:message:messageType:systemMessage:messageParameters:reactions:)`` creates one from its individual values, for example to stand in for a server's response in the tests of a downstream project.
 ///
@@ -19,7 +19,7 @@ public struct ChatMessage: Model, Hashable, Identifiable, CustomStringConvertibl
     ///
     /// The server-assigned identifier of the message, unique per conversation.
     ///
-    /// This is `nil` for a message of a federated conversation, which the server takes from its cached copy of the remote message and which carries no identifier.
+    /// This is `nil` for the ``Conversation/lastMessage`` of a federated conversation, which the server takes from its cached copy of the remote message and which carries no identifier.
     ///
     public let id: Int?
 
@@ -36,7 +36,7 @@ public struct ChatMessage: Model, Hashable, Identifiable, CustomStringConvertibl
     public let actorId: String
 
     ///
-    /// The name to present for the actor who sent the message, which is empty when the server has none, as for a system message.
+    /// The name to present for the actor who sent the message, which is empty when the server has none, for example for a deleted account or a system message nobody caused.
     ///
     public let actorDisplayName: String
 
@@ -49,7 +49,9 @@ public struct ChatMessage: Model, Hashable, Identifiable, CustomStringConvertibl
     public let timestamp: Date
 
     ///
-    /// The text of the message, with `{placeholder}` markers where rich parameters belong, e.g. `{user}` for a mention or `{file}` for a shared file.
+    /// The text of the message, with `{placeholder}` markers where rich parameters belong, e.g. `{mention-user1}` for a mention or `{file}` for a shared file.
+    ///
+    /// A file shared with a caption has the caption as its text instead of the marker, while ``messageParameters`` still carries the file under `file`.
     ///
     /// The markers are resolved through ``messageParameters``, keyed by the placeholder's name. The text of a system message is localized to the account's language.
     ///
@@ -63,7 +65,7 @@ public struct ChatMessage: Model, Hashable, Identifiable, CustomStringConvertibl
     public let messageParameters: [String: Parameter]
 
     ///
-    /// The kind of message, one of the known values `"comment"` for a plain message, `"comment_deleted"` for a deleted one, `"system"` for a system message and `"command"` for a slash command.
+    /// The kind of message, such as `"comment"` for a plain message, `"comment_deleted"` for a deleted one, `"system"` for a system message, `"command"` for a slash command, and `"voice-message"`, `"record-audio"` or `"record-video"` for a recording.
     ///
     /// Together with ``systemMessage`` this is what tells a system or deleted message apart from a plain one without parsing ``message``.
     ///
@@ -77,14 +79,14 @@ public struct ChatMessage: Model, Hashable, Identifiable, CustomStringConvertibl
     ///
     /// The reactions to the message, keyed by emoji with the number of participants who reacted as the value, which is empty when nobody reacted.
     ///
-    /// This is `nil` for a message of a federated conversation, which the server takes from its cached copy of the remote message and which carries no reactions. A local server always sends the field, as `{}` when there are none.
+    /// This is `nil` for the ``Conversation/lastMessage`` of a federated conversation, which the server takes from its cached copy of the remote message and which carries no reactions. A local server always sends the field, as `{}` when there are none.
     ///
     public let reactions: [String: Int]?
 
     ///
     /// Whether the message was deleted, in which case ``message`` is a localized placeholder rather than the original text.
     ///
-    /// This is derived from ``messageType`` rather than decoded, because the server marks a deleted message as `"comment_deleted"` and sends a separate `deleted` flag this type does not model. Deriving it works for federated messages as well, which carry the type but not the flag.
+    /// This is derived from ``messageType`` rather than decoded, because the server marks a deleted message as `"comment_deleted"` and sends a separate `deleted` flag this type does not model. Deriving it works for the ``Conversation/lastMessage`` of a federated conversation as well, which carries the type but not the flag.
     ///
     public var isDeleted: Bool {
         messageType == "comment_deleted"
@@ -93,7 +95,7 @@ public struct ChatMessage: Model, Hashable, Identifiable, CustomStringConvertibl
     ///
     /// A rich parameter of a ``ChatMessage``, standing for one `{placeholder}` marker in its ``ChatMessage/message``.
     ///
-    /// For a mention the placeholder is `{user}` and this is the mentioned user; for a shared file it is `{file}` and this is the file. What exactly a parameter carries beyond ``name`` depends on its kind, so only the name a preview needs is modelled and the rest stays ignored.
+    /// For a mention the placeholder is, for example, `{mention-user1}` and this is the mentioned user; for a shared file it is `{file}` and this is the file. What exactly a parameter carries beyond ``name`` depends on its kind, so only the name a preview needs is modeled and the rest stays ignored.
     ///
     public struct Parameter: Model, Hashable, Decodable {
         ///
@@ -115,7 +117,7 @@ public struct ChatMessage: Model, Hashable, Identifiable, CustomStringConvertibl
     /// The defaults are what the server sends for an ordinary message of a local conversation which nobody reacted to.
     ///
     /// - Parameters:
-    ///     - id: The server-assigned identifier, see ``id``. Pass `nil` for a message of a federated conversation.
+    ///     - id: The server-assigned identifier, see ``id``. Pass `nil` for the ``Conversation/lastMessage`` of a federated conversation.
     ///     - actorType: The kind of actor who sent it, see ``actorType``.
     ///     - actorId: The identifier of the actor, see ``actorId``.
     ///     - actorDisplayName: The name to present for the actor, see ``actorDisplayName``.
@@ -124,7 +126,7 @@ public struct ChatMessage: Model, Hashable, Identifiable, CustomStringConvertibl
     ///     - messageType: The kind of message, see ``messageType``. Defaults to `"comment"`.
     ///     - systemMessage: What a system message announces, see ``systemMessage``. Defaults to an empty string.
     ///     - messageParameters: The parameters resolving the markers, see ``messageParameters``. Defaults to none.
-    ///     - reactions: The reactions to the message, see ``reactions``. Defaults to an empty dictionary, which is what a local server sends when nobody reacted; pass `nil` for a message of a federated conversation.
+    ///     - reactions: The reactions to the message, see ``reactions``. Defaults to an empty dictionary, which is what a local server sends when nobody reacted; pass `nil` for the ``Conversation/lastMessage`` of a federated conversation.
     ///
     public init(id: Int?, actorType: String, actorId: String, actorDisplayName: String, timestamp: Date, message: String, messageType: String = "comment", systemMessage: String = "", messageParameters: [String: Parameter] = [:], reactions: [String: Int]? = [:]) {
         self.id = id
@@ -162,7 +164,7 @@ public struct ChatMessage: Model, Hashable, Identifiable, CustomStringConvertibl
     ///
     /// Decode a message from the server's payload.
     ///
-    /// Every modelled field but ``id`` and ``reactions`` is required: the listing endpoint sends all of them for every message. A message of a federated conversation is taken from the server's cached copy of the remote message, which carries neither ``id`` nor ``reactions``, so both fall back to `nil`. Whatever else the payload carries is ignored, which is what lets one client read the conversations of servers running different releases of the Talk app.
+    /// Every modeled field but ``id`` and ``reactions`` is required: the listing endpoint sends all of them for every message. The ``Conversation/lastMessage`` of a federated conversation is taken from the server's cached copy of the remote message, which carries neither ``id`` nor ``reactions``, so both fall back to `nil`. Whatever else the payload carries is ignored, which is what lets one client read the conversations of servers running different releases of the Talk app.
     ///
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)

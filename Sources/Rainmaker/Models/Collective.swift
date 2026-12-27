@@ -12,7 +12,7 @@ import Foundation
 ///
 /// Every collective is backed by a team, which is what ``teamId`` refers to and what makes its content owned by a group rather than by a single user.
 ///
-/// The server sends more about a collective than is modelled here. The fields describing a public share of it (`isPageShare`, `sharePageId` and `shareEditable`) are omitted because this endpoint never populates them: only the public share flow, which is out of scope, does. So is `trashTimestamp`, because the listing returns non-trashed collectives only. The per-user interface preferences (`userPageOrder`, `userShowMembers`, `userShowRecentPages` and `userFavoritePages`) are omitted as settings of the web interface rather than properties of the collective, and the permission thresholds (`editPermissionLevel`, `sharePermissionLevel`) as well as `pageMode` because ``canEdit`` and ``canShare`` already answer what a client asks them for.
+/// The server sends more about a collective than is modeled here. The fields describing a public share of it (`isPageShare`, `sharePageId` and `shareEditable`) are omitted because this endpoint never populates them: only the public share flow, which is out of scope, does. So is `trashTimestamp`, because the listing returns non-trashed collectives only. The per-user interface preferences (`userPageOrder`, `userShowMembers`, `userShowRecentPages` and `userFavoritePages`) are omitted as settings of the web interface rather than properties of the collective, and the permission thresholds (`editPermissionLevel`, `sharePermissionLevel`) as well as `pageMode` because ``canEdit`` and ``canShare`` already answer what a client asks them for.
 ///
 public struct Collective: Model, Hashable, Identifiable, CustomStringConvertible, CustomDebugStringConvertible, Decodable {
     ///
@@ -28,7 +28,9 @@ public struct Collective: Model, Hashable, Identifiable, CustomStringConvertible
     public let name: String
 
     ///
-    /// The url-safe form of ``name`` the server uses when addressing the collective in a link, e.g. `"cookbook"`.
+    /// The url-safe form of ``name``, e.g. `"Cookbook"`.
+    ///
+    /// A link addresses the collective by this and its ``id`` joined by a hyphen, e.g. `Cookbook-1`.
     ///
     /// This is `nil` on a server whose Collectives app predates slugs, which is why a client which builds links has to be prepared to fall back to ``name``.
     ///
@@ -66,7 +68,7 @@ public struct Collective: Model, Hashable, Identifiable, CustomStringConvertible
     ///
     /// Whether the authenticated user may leave the collective.
     ///
-    /// This is `false` for the last remaining administrator, who has to hand the collective over or delete it instead.
+    /// This is `false` for the only remaining member, and for a user who is a member only through a group or another team.
     ///
     public let canLeave: Bool
 

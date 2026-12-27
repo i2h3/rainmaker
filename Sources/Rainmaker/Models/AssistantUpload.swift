@@ -6,7 +6,7 @@ import Foundation
 ///
 /// A file uploaded for Nextcloud Assistant with ``Server/uploadAssistantFile(_:fileName:)-(URL,String?)``, ready to be attached to a message as an ``AssistantAttachment``.
 ///
-/// The file lands in the folder `Assistant` of the user's files and stays there: neither Assistant nor deleting the session removes it.
+/// The file lands in Assistant's folder in the user's files, by default `Assistant`, and stays there: neither Assistant nor deleting the session removes it.
 ///
 public struct AssistantUpload: Model, Decodable, Hashable {
     ///

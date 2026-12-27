@@ -108,7 +108,7 @@ public struct AssistantAction: Model, Decodable, Hashable, Identifiable {
     }
 
     ///
-    /// Encode the action under its own property names, which is only used for showing it, such as by the command line interface.
+    /// Encode the action under the keys the server uses, such as `args` for ``arguments``, although no request of this library sends an action.
     ///
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)

@@ -34,9 +34,9 @@ public struct Notes: Capability {
     ///
     /// Version 1.4 is the one which exposes the attachments of a note, below a path every release of the notes app advertising it serves, so requiring it is what lets the notes features rely on that path rather than probe for it.
     /// Everything older is unsupported: ``Note/entityTag`` and ``Note/isReadOnly`` arrived with API version 1.2 and are relied upon rather than treated as optional, custom file suffixes arrived with 1.3, and the attachment endpoints with 1.4.
-    /// A server whose notes app is older makes ``Server/notes()``, ``Server/notes(changedSince:)``, ``Server/notes(changedSince:ifChangedFrom:)``, ``Server/notes(changedSince:chunkSize:continuingAfter:)``, ``Server/notes(changedSince:chunkSize:ifChangedFrom:)``, ``Server/noteChunks(changedSince:chunkSize:)``, ``Server/noteSummaries(changedSince:)``, ``Server/noteSummaries(changedSince:ifChangedFrom:)``, ``Server/noteSummaries(changedSince:chunkSize:continuingAfter:)``, ``Server/noteSummaries(changedSince:chunkSize:ifChangedFrom:)``, ``Server/noteSummaryChunks(changedSince:chunkSize:)``, ``Server/note(_:)``, ``Server/note(_:ifChangedFrom:)``, ``Server/createNote(title:category:content:modification:isFavorite:)``, ``Server/updateNote(_:title:category:content:modification:isFavorite:ifMatching:)``, ``Server/deleteNote(_:)``, ``Server/attachment(at:ofNote:)``, ``Server/downloadAttachment(at:ofNote:to:force:)``, ``Server/notesSettings()`` and ``Server/updateNotesSettings(notesPath:fileSuffix:noteMode:showsHiddenFiles:loadsRecentNoteOnStartUp:)`` throw ``RainmakerError/unsupportedAPIVersion(app:required:advertised:)``.
+    /// On a server whose notes app is older, every notes feature of ``Server`` except adding and deleting attachments throws ``RainmakerError/unsupportedAPIVersion(app:required:advertised:)``.
     /// An outdated release still performs a change before its answer reveals the version, so when ``Server/createNote(title:category:content:modification:isFavorite:)``, ``Server/updateNote(_:title:category:content:modification:isFavorite:ifMatching:)``, ``Server/deleteNote(_:)`` or ``Server/updateNotesSettings(notesPath:fileSuffix:noteMode:showsHiddenFiles:loadsRecentNoteOnStartUp:)`` throw this error, the note has already been created, changed or deleted, or the settings already changed. A caller which must not change anything on such a server checks ``isSupported`` first.
-    /// Adding and deleting attachments through ``Server/addAttachment(_:toNote:fileName:)-(URL,Int,String?)``, ``Server/addAttachment(_:toNote:fileName:)-(Data,Int,String)`` and ``Server/deleteAttachment(at:ofNote:)`` throws ``RainmakerError/methodNotAllowed`` on such a server instead, because an app which does not know the attachment routes routes no other method than `GET` below them, which the server refuses before the app is involved.
+    /// Adding and deleting attachments through ``Server/addAttachment(_:toNote:fileName:)-(URL,Int,String?)``, ``Server/addAttachment(_:toNote:fileName:)-(Data,Int,String)`` and ``Server/deleteAttachment(at:ofNote:)`` throws ``RainmakerError/methodNotAllowed`` on such a server instead, because an older app only accepts `GET` for these paths, so the server refuses the request before the app is involved.
     ///
     public static var minimumAPIVersion: String {
         "\(minimumMajorAPIVersion).\(minimumMinorAPIVersion)"
@@ -70,7 +70,7 @@ public struct Notes: Capability {
     /// The version of the notes app itself, e.g. `"6.0.1"`.
     ///
     /// This is the app's own version and unrelated to the server ``Version``, which is why it is kept as the plain string the server sends.
-    /// Behaviours the app does not announce through ``apiVersion`` can only be told apart by it, which is what ``isAppVersion(atLeast:)`` is for.
+    /// Behaviors the app does not announce through ``apiVersion`` can only be told apart by it, which is what ``isAppVersion(atLeast:)`` is for.
     ///
     public let version: String?
 
@@ -94,7 +94,7 @@ public struct Notes: Capability {
     ///
     /// The release of the notes app which started to keep the attachments uploaded through its API in a folder per note and to offer their deletion, which is `"6.1.0"`.
     ///
-    /// Both behaviours are what ``storesAttachmentsPerNote`` and ``supportsAttachmentDeletion`` check for. Neither is announced through ``apiVersion``, which is `1.4` before and after this release, so the app's ``version`` is the only way to tell.
+    /// Both behaviors are what ``storesAttachmentsPerNote`` and ``supportsAttachmentDeletion`` check for. Neither is announced through ``apiVersion``, which is `1.4` before and after this release, so the app's ``version`` is the only way to tell.
     ///
     public static let attachmentFoldersAppVersion = "6.1.0"
 

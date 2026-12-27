@@ -32,7 +32,7 @@ public struct TrashItem: Model, Hashable, Identifiable, CustomStringConvertible,
     public let name: String
 
     ///
-    /// The original location of the item relative to the user's root directory before it was moved to the trash bin.
+    /// The original location of the item relative to the user's root directory before it was moved to the trash bin, without a leading slash, e.g. `"Documents/Example.md"`.
     ///
     public let originalLocation: String
 

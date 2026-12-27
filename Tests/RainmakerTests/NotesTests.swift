@@ -9,7 +9,7 @@ import Testing
 ///
 /// About listing the notes of the authenticated user and retrieving a single one of them.
 ///
-/// The fixtures backing this suite are recorded against a container which has the notes app installed on demand, because that app is not part of a Nextcloud installation. See ``FixtureOrchestrator/enabledApps``. The notes themselves are seeded as files in the account's notes folder by ``FixtureProvisioner``, which also stamps them with fixed modification dates so that what the server reports as `modified` is reproducible.
+/// The fixtures backing this suite are recorded against a container which has the notes app installed on demand, because that app is not part of a Nextcloud installation. See ``FixtureOrchestrator/installedApps``. The notes themselves are seeded as files in the account's notes folder by ``FixtureProvisioner``, which also stamps them with fixed modification dates so that what the server reports as `modified` is reproducible.
 ///
 /// How a request is built, how an unavailable app surfaces and how the two response shapes decode is covered by ``NotesRequestTests`` instead, which drives a mock rather than the fixture tree, and ``SingleNoteRequestTests`` does the same for the retrieval of a single note.
 ///

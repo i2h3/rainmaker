@@ -24,7 +24,9 @@ public struct Note: Model, Hashable, Identifiable, CustomStringConvertible, Cust
     public let id: Int
 
     ///
-    /// The entity tag of the note, which changes if and only if the note changes on the server.
+    /// The entity tag of the note, which changes whenever its ``title``, ``category``, ``content``, ``modification``, ``isFavorite`` or ``isReadOnly`` changes.
+    ///
+    /// A change of the note's shares, which ``shareTypes`` lists, does not change the tag, and ``Server/notes(changedSince:)`` does not report it either.
     ///
     /// This corresponds to the server's `etag` field and is what a client compares against to learn whether its local copy is stale.
     /// ``Server/note(_:ifChangedFrom:)`` takes it to have the server make that comparison and skip the transfer of a note which did not change.
@@ -107,14 +109,16 @@ public struct Note: Model, Hashable, Identifiable, CustomStringConvertible, Cust
     ///
     /// Whether the note's file is shared with anyone, which is the case exactly when ``shareTypes`` is not empty.
     ///
-    /// This corresponds to the server's `isShared` field. It reports the shares the owner of the note's file created for it, which is the authenticated user for every note in their own notes folder.
+    /// This corresponds to the server's `isShared` field. It only reports the shares which the owner of the note's file created for that file itself.
+    /// A share of a folder which contains the note, such as that of its category, is not reported, so other accounts can have access to a note although this is `false`.
+    /// The owner is another account when the note, or a folder which contains it, was shared with the authenticated user.
     ///
     public let isShared: Bool
 
     ///
     /// The kinds of share the note's file is part of, one entry per kind, which is empty when ``isShared`` is `false`.
     ///
-    /// This corresponds to the server's `shareTypes` field. The server only looks for the kinds ``ShareType`` has named constants for, but any other number it might send in future is kept rather than dropped.
+    /// This corresponds to the server's `shareTypes` field. The server only looks for the kinds ``ShareType`` has named constants for, but any other number it might send in the future is kept rather than dropped.
     ///
     public let shareTypes: [ShareType]
 

@@ -7,14 +7,14 @@ extension URLComponents {
     ///
     /// The characters a name or a value of a query item may contain without being percent-encoded, which are those `urlQueryAllowed` permits except for `+`, `&`, `=` and `#`.
     ///
-    /// `queryItems` leaves `+`, `&` and `=` as they are, because they are legal in a query, but the server reads `+` as a space and `&` and `=` as the delimiters of the items, so a value containing them reaches the server as something else, for example a file name `a+b.png` as `a b.png`. ``setEncodedQueryItems(_:)`` encodes them as well, which is what ``Server/makeAppRequest(for:method:queryItems:)`` and ``Server/makeOCSRequest(for:method:queryItems:)`` rely on.
+    /// `queryItems` leaves `+` as it is, because it is legal in a query, but the server reads it as a space, so a value containing it reaches the server as something else, for example a file name `a+b.png` as `a b.png`. ``setEncodedQueryItems(_:)`` encodes it as well, which is what ``Server/makeAppRequest(for:method:queryItems:)`` and ``Server/makeOCSRequest(for:method:queryItems:)`` rely on.
     ///
     static let queryItemAllowedCharacters = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "+&=#"))
 
     ///
     /// Set the query to the given items, percent-encoding every character of their names and values outside ``queryItemAllowedCharacters``.
     ///
-    /// Unlike assigning `queryItems`, this also encodes `+`, `&`, `=` and `#`, so that every name and value reaches the server exactly as given. Items made of letters, digits and the other characters `urlQueryAllowed` permits are encoded the same way as through `queryItems`, so the query of such items does not change.
+    /// Unlike assigning `queryItems`, this also encodes `+`, so that every name and value reaches the server exactly as given. Items made of letters, digits and the other characters `urlQueryAllowed` permits are encoded the same way as through `queryItems`, so the query of such items does not change.
     ///
     /// - Parameters:
     ///     - items: The query items to set, in the order they should appear, with names and values which are not percent-encoded yet.

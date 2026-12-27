@@ -35,12 +35,14 @@ public struct ProcessingTask: Model, Decodable, Hashable, Identifiable {
     public let customId: String?
 
     ///
-    /// The input of the task, keyed by the slot names its ``TaskType`` lists, including the defaults the server filled in for optional slots.
+    /// The input of the task, keyed by the slot names its ``TaskType`` lists, including the defaults the server filled in.
     ///
     public let input: [String: TaskValue]
 
     ///
-    /// The output of a successful task, keyed by the slot names its ``TaskType`` lists, or `nil` before it succeeded.
+    /// The output of the task, keyed by the slot names its ``TaskType`` lists, or `nil` while there is none.
+    ///
+    /// It is complete only once the ``status`` is ``ProcessingTaskStatus/successful``. From Nextcloud 35 on, a task which still runs can already hold the beginning of it, for example one which generates an answer of Nextcloud Assistant.
     ///
     public let output: [String: TaskValue]?
 

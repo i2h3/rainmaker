@@ -6,7 +6,8 @@ import Foundation
 ///
 /// A hint that something changed on the server, delivered by ``Server/events(_:)``.
 ///
-/// Every case is a hint to re-fetch, never a payload: this mirrors how the `notify_push` WebSocket works and lets the polling fallback synthesize the very same hints on a timer, so a client consumes ``Server/events(_:)`` identically regardless of which transport is active.
+/// Every case is a hint to re-fetch and never a payload, so a client consumes ``Server/events(_:)`` the same way whichever transport is active.
+/// Over the `notify_push` WebSocket a hint means that something changed. A hint from polling comes from a timer without any request to the server, so it only means that something may have changed, and the same is true for the hints at ``ServerEventOptions/backstopPollInterval``.
 /// A client reacts to an event by re-fetching the relevant state itself, for example calling ``Server/notifications()`` in response to ``notifications``.
 ///
 /// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.

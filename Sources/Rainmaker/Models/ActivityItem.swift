@@ -33,12 +33,12 @@ public struct ActivityItem: Model, Hashable, Identifiable, CustomStringConvertib
     public let type: String
 
     ///
-    /// The name of the user who caused the activity.
+    /// The identifier of the user who caused the activity. Empty when nobody who is logged in caused it, for example for an upload through a public link.
     ///
     public let user: String
 
     ///
-    /// The name of the user whose stream the activity was recorded in. `nil` when the server does not report it.
+    /// The identifier of the user whose stream the activity was recorded in. `nil` when the server does not report it, which is the case on every supported release, because the stream is always that of the authenticated user.
     ///
     /// This differs from ``user`` when somebody else acted on the account's content, which is what the `"self"` and `"by"` filters distinguish.
     ///
@@ -61,7 +61,7 @@ public struct ActivityItem: Model, Hashable, Identifiable, CustomStringConvertib
     ///
     /// The interpolatable variant of ``subject``. `nil` when the server did not send one.
     ///
-    /// Calling ``ActivityRichText/resolved()`` on this reproduces ``subject``.
+    /// Calling ``ActivityRichText/resolved()`` on this gives a similar sentence, which can differ from ``subject`` in how it names users and files.
     ///
     public let subjectRich: ActivityRichText?
 

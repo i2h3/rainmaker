@@ -20,7 +20,7 @@ public struct AssistantAttachment: Codable, Hashable, Sendable {
     public let fileId: Int
 
     ///
-    /// The task which produced the file, when that is not the task which produced the message, as for the speech Assistant generates for an answer in a separate task. It is `nil` for the attachments of the user's messages and for files produced by the message's own task, ``AssistantMessage/taskId``.
+    /// The task which produced the file, or `nil` when the server names none. It names none for the attachments of the user's messages and for the speech which the message's own task, ``AssistantMessage/taskId``, produced.
     ///
     public let taskId: Int?
 

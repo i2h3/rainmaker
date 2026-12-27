@@ -6,7 +6,7 @@ import Foundation
 ///
 /// The result of a successfully completed login flow.
 ///
-/// ``Server/poll(_:)`` returns this once the user granted access to the ``LoginFlow`` it was given.
+/// ``Server/awaitGrant(of:interval:deadline:)`` and ``Server/poll(_:)`` return this once the user granted access to the ``LoginFlow`` they were given.
 /// Its ``name`` and ``password`` are what a ``Server`` authenticating as that account is created with, at the address ``server``.
 ///
 public struct LoginResult: Model, Hashable {

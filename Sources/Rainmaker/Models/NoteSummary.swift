@@ -21,7 +21,7 @@ public struct NoteSummary: Model, Hashable, Identifiable, CustomStringConvertibl
     public let id: Int
 
     ///
-    /// The entity tag of the note, which changes if and only if the note changes on the server, its text included.
+    /// The entity tag of the note, which changes whenever one of the values the server derives it from changes, among them the note's text, see ``Note/entityTag``.
     ///
     /// This corresponds to the server's `etag` field and is the very ``Note/entityTag`` a ``Note`` of the same note carries, because the server derives it from the note's values and a digest of its text it keeps, whether or not the text is sent.
     /// It can therefore be passed to ``Server/note(_:ifChangedFrom:)`` to retrieve the note in full only when it is not the one at hand, and to ``Server/updateNote(_:title:category:content:modification:isFavorite:ifMatching:)`` to change it only while the server still has it as summarized.

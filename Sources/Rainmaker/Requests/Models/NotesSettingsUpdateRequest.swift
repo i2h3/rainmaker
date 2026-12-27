@@ -27,12 +27,12 @@ struct NotesSettingsUpdateRequest: Encodable {
     let noteMode: String?
 
     ///
-    /// Whether the web interface is to list hidden files and folders, or `nil` to keep ``NotesSettings/showsHiddenFiles``.
+    /// Whether the notes app is to list hidden files and folders, or `nil` to keep ``NotesSettings/showsHiddenFiles``.
     ///
     let showHidden: Bool?
 
     ///
-    /// Whether the web interface is to open the most recent note when it starts, or `nil` to keep ``NotesSettings/loadsRecentNoteOnStartUp``.
+    /// Whether the web interface is to open the note viewed last when it starts, or `nil` to keep ``NotesSettings/loadsRecentNoteOnStartUp``.
     ///
     let loadRecentOnStartUp: Bool?
 }

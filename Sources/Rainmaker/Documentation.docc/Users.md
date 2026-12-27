@@ -1,6 +1,6 @@
 # Users
 
-Look up the account a server authenticates as, search other users and retrieve the pictures they are represented by.
+Look up the account you are logged in as, search other users and retrieve the pictures they are represented by.
 
 ## Overview
 
@@ -11,7 +11,7 @@ The WebDAV paths of this library are still built from ``Server/user``, so they o
 ``Server/searchUsers(_:)`` finds other users by name or identifier, for example to pick the person to start a Talk conversation with, as far as the sharing settings of the server let the account see them.
 
 The server answers with a picture for every user it knows, drawing one from their initials when that user uploaded none, so an absent picture is not reported as an absent response.
-``UserAvatar/isCustom`` is the only thing that distinguishes the two, and a client with a monogram style of its own has to consult it or it will draw over the server's placeholder rather than in place of it.
+Only ``UserAvatar/isCustom`` tells an uploaded picture from a drawn one, so a client with a monogram style of its own has to check it, or it shows the server's placeholder instead of its own monogram.
 Only two sizes are served, which is what ``AvatarSize`` models: the endpoint rounds any other value to one of them.
 Each fetch bypasses the local HTTP cache, and the endpoint publishes no version marker, so cache images on a bounded lifetime and key entries by server, account, user, size and appearance.
 

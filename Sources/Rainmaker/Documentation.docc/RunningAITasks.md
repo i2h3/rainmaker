@@ -14,7 +14,7 @@ Speech from text, for example, takes the text as the slot `input` and returns th
 var task = try await server.scheduleTask(ofType: TaskType.textToSpeech, input: ["input": .string("Hello!")], appId: "example")
 
 while task.status.hasEnded == false {
-    try await Task.sleep(for: .seconds(1))
+    try await Task.sleep(nanoseconds: 1_000_000_000)
     task = try await server.task(task.id)
 }
 
@@ -25,6 +25,8 @@ if let speech = task.output?["speech"]?.intValue {
 
 Tasks run in background jobs.
 On a server whose background jobs run through AJAX or cron without a dedicated worker, a task can stay ``ProcessingTaskStatus/scheduled`` for minutes, which is no failure.
+
+The server deletes a task and the files it generated about six months after the task last changed, and ``Server/task(_:)`` and ``Server/downloadTaskFile(_:ofTask:to:force:)`` then throw ``RainmakerError/notFound``.
 
 ## Topics
 

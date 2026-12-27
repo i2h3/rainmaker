@@ -17,6 +17,8 @@ public struct AssistantSessionState: Hashable, Sendable {
     ///
     /// The actions Context Agent waits for the user to confirm, empty when none wait.
     ///
+    /// While ``replyTaskId`` is set, these are the actions the running answer already confirms or rejects, because the server replaces them only when it stores that answer. They wait for the user again when the answer fails.
+    ///
     public let pendingActions: [AssistantAction]
 
     ///

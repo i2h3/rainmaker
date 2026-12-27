@@ -4,7 +4,7 @@
 ///
 /// Different kinds of permissions associated with an ``Item``.
 ///
-/// See [Nextcloud server documentation for developers](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/properties.html#permissions) for further details and reference.
+/// See [Nextcloud server documentation for developers](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html#supported-properties) for further details and reference.
 ///
 /// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
 ///

@@ -25,42 +25,42 @@ public struct ShareType: RawRepresentable, Model, Hashable, Decodable, CustomStr
     }
 
     ///
-    /// A share with an individual user of the same server, equalling the raw representation as `0`.
+    /// A share with an individual user of the same server, with the raw value `0`.
     ///
     public static let user = ShareType(rawValue: 0)
 
     ///
-    /// A share with a group of users of the same server, equalling the raw representation as `1`.
+    /// A share with a group of users of the same server, with the raw value `1`.
     ///
     public static let group = ShareType(rawValue: 1)
 
     ///
-    /// A public link share, equalling the raw representation as `3`.
+    /// A public link share, with the raw value `3`.
     ///
     public static let link = ShareType(rawValue: 3)
 
     ///
-    /// A share with an email address, equalling the raw representation as `4`.
+    /// A share with an email address, with the raw value `4`.
     ///
     public static let email = ShareType(rawValue: 4)
 
     ///
-    /// A federated share with a user of another server, equalling the raw representation as `6`.
+    /// A federated share with a user of another server, with the raw value `6`.
     ///
     public static let federated = ShareType(rawValue: 6)
 
     ///
-    /// A share with a Nextcloud Talk conversation, equalling the raw representation as `10`.
+    /// A share with a Nextcloud Talk conversation, with the raw value `10`.
     ///
     public static let room = ShareType(rawValue: 10)
 
     ///
-    /// A share with a board of the Deck app, equalling the raw representation as `12`.
+    /// A share with a board of the Deck app, with the raw value `12`.
     ///
     public static let deck = ShareType(rawValue: 12)
 
     ///
-    /// A share through the ScienceMesh federation, equalling the raw representation as `15`.
+    /// A share through the ScienceMesh federation, with the raw value `15`.
     ///
     public static let scienceMesh = ShareType(rawValue: 15)
 

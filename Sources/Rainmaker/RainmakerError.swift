@@ -14,7 +14,7 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
     /// A server app the intended action depends on is not available on the server, for example because it is not installed or disabled.
     ///
     /// Carries the identifier of the app, e.g. `"notes"` for the features built on ``Notes``.
-    /// The notes features report this when an endpoint of the notes app answers with a not found status the app itself did not send, which is what the server does for the routes of an app it does not serve. It is kept apart from ``notFound``, which those features reserve for a note or an attachment that does not exist, so that a client keeping its own copy of notes never takes a missing app for notes which were deleted. The exception is the retrieval of an attachment through ``Server/attachment(at:ofNote:)`` and ``Server/downloadAttachment(at:ofNote:to:force:)``, which reports an absent app as ``notFound`` as well, because the notes app answers every failure of that request with the same bare not found status; the ``Notes`` capability tells the cases apart.
+    /// The notes features report this when an endpoint of the notes app answers with a not found status the app itself did not send, which is what the server does for the routes of an app it does not serve. It is kept apart from ``notFound``, which those features reserve for a note or an attachment that does not exist, so that a client keeping its own copy of notes never takes a missing app for notes which were deleted. The exception is the retrieval of an attachment through ``Server/attachment(at:ofNote:)`` and ``Server/downloadAttachment(at:ofNote:to:force:)``, which reports an absent app as ``notFound`` as well, because the notes app answers that request with the same bare not found status when the note or the file does not exist; the ``Notes`` capability tells the cases apart.
     /// A server whose `index.php` routing is broken or whose reverse proxy swallows the route answers the same way, so those causes cannot be told apart from the response alone.
     /// The Assistant features also report this when an administrator limited the app to groups the account is not in.
     ///
@@ -52,13 +52,15 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
     /// A file transfer was attempted but the destination already exists and was not requested to be overwritten, or must not be overwritten in any case.
     ///
     /// The latter applies to a directory in the place of a file, to a file in the place of a directory behind a symbolic link in the destination of a download, and to names in a directory to download which the local volume takes for the same one, such as `Photo.jpg` and `photo.jpg`.
+    /// ``Server/createDirectory(_:)`` reports this as well when anything exists at the path already.
+    /// Carries the location which is taken, which is a local one for a download and one on the server otherwise.
     ///
     case fileAlreadyExists(URL)
 
     ///
     /// The server does not have enough storage left for the account to save what was sent.
     ///
-    /// The notes features report this when the notes app answers with the status `507` itself, for example when a note or an attachment would exceed the account's quota.
+    /// The notes features report this when the notes app answers with the status `507` itself, for example when a note would exceed the account's quota. An attachment which exceeds the quota fails with ``unexpectedStatus(code:)`` and `500` instead.
     /// ``Server/sendFile(_:toConversation:caption:)`` reports this whenever the server answers `507` while it prepares, uploads or posts the file.
     ///
     case insufficientStorage
@@ -67,7 +69,8 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
     /// A login flow was not completed before the polling deadline elapsed.
     ///
     /// ``Server/awaitGrant(of:interval:deadline:)`` reports this when the user did not grant the flow in time.
-    /// The server forgets a flow 20 minutes after it began, so the default deadline matches that lifetime; a client which polls with its own deadline can pass a shorter one.
+    /// The default deadline is 20 minutes, after which the server forgets a flow.
+    /// A flow which the user declined and a server which cannot be reached after the first poll end this way as well.
     ///
     case loginFlowTimedOut
 
@@ -88,7 +91,8 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
     ///
     /// A note was not changed because it changed on the server since the entity tag the change was based on.
     ///
-    /// ``Server/updateNote(_:title:category:content:modification:isFavorite:ifMatching:)`` reports this when it was given an entity tag which no longer matches the note, in which case nothing was changed.
+    /// ``Server/updateNote(_:title:category:content:modification:isFavorite:ifMatching:)`` reports this when it was given an entity tag which no longer matches the note.
+    /// Nothing was changed then, unless the server started over because of a lock after it had already written a part of the change, see there.
     /// Carries the note as it currently is on the server, which the notes app sends along with the status `412`, so a client can resolve the conflict without a further request.
     /// Its ``Note/entityTag`` is what a retried change has to be based on.
     ///
@@ -97,7 +101,7 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
     ///
     /// Whatever you were looking for is not there.
     ///
-    /// The notes features report this when the notes app itself answers that a note or an attachment does not exist, and ``appUnavailable(app:)`` when the app is not there at all, except for ``Server/attachment(at:ofNote:)`` and ``Server/downloadAttachment(at:ofNote:to:force:)``, which report every failure including an absent app as this case, see there.
+    /// The notes features report this when the notes app itself answers that a note or an attachment does not exist, and ``appUnavailable(app:)`` when the app is not there at all, except for ``Server/attachment(at:ofNote:)`` and ``Server/downloadAttachment(at:ofNote:to:force:)``, which report an absent app as this case as well, see there.
     /// The Talk features ``Server/createConversation(with:)``, ``Server/sendMessage(_:toConversation:)`` and ``Server/sendFile(_:toConversation:caption:)`` report this for every `404`, which the server answers alike for a user or conversation which does not exist and for an absent Talk app.
     ///
     case notFound
@@ -113,7 +117,7 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
     /// The intended change was refused because the subject is read-only for the authenticated user.
     ///
     /// The notes features report this when the notes app answers with the status `403` itself, for example for a note shared without write access, see ``Note/isReadOnly``.
-    /// ``Server/sendMessage(_:toConversation:)`` and ``Server/sendFile(_:toConversation:caption:)`` report this for every `403`, which the server answers for a read-only conversation or one the account may not chat in.
+    /// ``Server/messages(ofConversation:limit:)``, ``Server/sendMessage(_:toConversation:)`` and ``Server/sendFile(_:toConversation:caption:)`` report this for every `403`, which the server answers for a read-only conversation, for one the account may not chat in and for an account which may not use Talk.
     ///
     case readOnly
 
