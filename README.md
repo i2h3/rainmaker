@@ -32,7 +32,8 @@ For further information, see [the documentation which is built from the source c
 - A symbolic link stands for what it leads to. An upload of a folder leaves out links to other folders and to nothing, and keeps what the server has in their place. A download follows links in the destination and deletes nothing behind them. A destination which is a link itself stands for the folder it leads to, so with `force`, everything else in there is deleted.
 - A folder with names the local volume takes for the same one, such as `Photo.jpg` and `photo.jpg` on most Macs, is not downloaded.
 - An upload sends only regular files. A pipe, a socket or a device is refused as the source and left out of a folder, and a file which cannot be read ends the upload before the server's version of it changes.
-- An upload which ends with a timeout, a lost connection, a cancellation or a status of 500 or above leaves open what the server holds, because it may still finish the upload: the new file, the old one or one which is cut off. Look at the destination before trying again.
+- An upload which ends with a timeout, a lost connection, a cancellation or an unexpected status can leave open what the server holds, because it may still finish the upload: the new file, the old one or one which is cut off. Only the size and the date of the uploaded file prove that it has arrived. The old ones, or no file at all, prove nothing, because the server updates them last. Give it as long as the upload itself does, which is up to 30 minutes, and then upload the file again.
+- A file dated within the first day of 1970 gets the upload time on the server, whose copy counts as newer from then on. A changed version which keeps such a date, as every file of a Nix store does, is therefore not uploaded any more, also with `force` and without an error.
 
 ## Testing
 

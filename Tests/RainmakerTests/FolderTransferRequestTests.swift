@@ -479,16 +479,17 @@ import Testing
         #expect(backup.text(at: "/Backup/Notes") == "local")
     }
 
-    @Test("A forced upload keeps every folder on the server when one of the files to take their places cannot be read")
-    func unreadableFileInPlaceOfFolder() async throws {
-        let folder = try makeFolder(["Album": "local", "Notes": "local", "Plan": "local"])
-        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: folder.appendingPathComponent("Notes").path)
+    @Test("A forced upload keeps every item of another kind on the server when one of the files to take their places cannot be read", arguments: ["Notes", "Report/Data/1.jpg"])
+    func unreadableFileInPlaceOfOtherKind(path: String) async throws {
+        let folder = try makeFolder(["Album": "local", "Notes": "local", "Report/Data/1.jpg": "local", "Report/Index.zip": "local"])
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: folder.appendingPathComponent(path).path)
 
         defer {
             try? FileManager.default.removeItem(at: folder)
         }
 
-        let backup = MemoryWebDAV(["/Backup/Album/1.jpg", "/Backup/Notes/a.txt", "/Backup/Plan/b.txt"])
+        // The two files take the place of folders, and the folder that of a file.
+        let backup = MemoryWebDAV(["/Backup/Album/1.jpg", "/Backup/Notes/a.txt", "/Backup/Report"])
         let paths = backup.paths
 
         let error = await #expect(throws: CocoaError.self) {
@@ -496,7 +497,28 @@ import Testing
         }
 
         #expect(error?.code == .fileReadUnknown)
+        #expect(error?.filePath?.hasSuffix("\(folder.lastPathComponent)/\(path)") == true)
         #expect(backup.paths == paths)
+    }
+
+    @Test("A forced upload leaves out a pipe and does not need to read an unchanged file")
+    func pipeAndUnreadableUnchangedFile() async throws {
+        let folder = try makeFolder(["New.txt": "local", "Notes": "local", "Same.txt": "remote"])
+        let unchanged = folder.appendingPathComponent("Same.txt")
+        try setModification(of: unchanged, to: MemoryWebDAV.modification.timeIntervalSince1970)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: unchanged.path)
+        try #require(mkfifo(folder.appendingPathComponent("Pipe").path, 0o600) == 0)
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        // The notes take the place of a folder, so the upload looks for files it cannot read before it deletes that.
+        let backup = MemoryWebDAV(["/Backup/Notes/a.txt", "/Backup/Pipe", "/Backup/Same.txt"])
+        try await makeServer(session: MockRequesting(responder: backup.answer)).upload(folder, to: "/Backup", force: true)
+
+        #expect(backup.paths == ["/Backup/", "/Backup/New.txt", "/Backup/Notes", "/Backup/Pipe", "/Backup/Same.txt"])
+        #expect(backup.text(at: "/Backup/Pipe") == "remote")
     }
 
     @Test("A symbolic link is uploaded under its own name as the file it leads to, and left out when it leads to no file")

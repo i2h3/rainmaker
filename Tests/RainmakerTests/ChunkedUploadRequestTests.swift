@@ -326,7 +326,7 @@ import Testing
         #expect(requests.last?.url == requests[1].url)
     }
 
-    @Test("Chunks Are Only Removed When The Server Refuses To Assemble Them", arguments: [(400, true), (423, true), (500, false), (504, false), (507, false)])
+    @Test("Chunks Are Only Removed When The Server Refuses To Assemble Them", arguments: [(400, true), (403, true), (404, false), (408, false), (409, true), (412, true), (423, false), (429, false), (500, false), (502, false), (503, false), (504, false), (507, false)])
     func failedAssembly(statusCode: Int, removesChunks: Bool) async throws {
         let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
 
@@ -335,13 +335,29 @@ import Testing
         }
 
         let session = MockRequesting { $0.httpMethod == "MOVE" ? (Data(), statusCode, nil) : Self.defaultAnswer(for: $0) }
+        let server = makeServer(session: session)
 
-        await #expect(throws: RainmakerError.unexpectedStatus(code: statusCode)) {
-            try await makeServer(session: session).upload(file.url, to: "/", force: true, chunkSize: Server.minimumChunkSize)
+        let expectedError: RainmakerError = switch statusCode {
+            case 409:
+                .notFound
+            case 412:
+                .destinationExists(server.webDAVAddress.appendingCompatibility(path: "/Large.bin"))
+            default:
+                .unexpectedStatus(code: statusCode)
+        }
+
+        await #expect(throws: expectedError) {
+            try await server.upload(file.url, to: "/", force: true, chunkSize: Server.minimumChunkSize)
         }
 
         // After the other statuses the server may still be reading the chunks, and would put a file in place which is cut off without them.
-        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE"] + (removesChunks ? ["DELETE"] : []))
+        let requests = session.requests
+        #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE"] + (removesChunks ? ["DELETE"] : []))
+
+        // It is the folder of the chunks which is removed, not the destination.
+        if removesChunks {
+            #expect(requests.last?.url == requests[1].url)
+        }
     }
 
     @Test("Chunks Are Left To The Server When It Does Not Answer Whether It Assembled Them", arguments: [URLError.Code.timedOut, .networkConnectionLost, .cancelled])
