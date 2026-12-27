@@ -311,6 +311,33 @@ import Testing
         }
     }
 
+    @Test("A refused upload which is cancelled while it looks up what the server holds reports no change")
+    func cancelledLookupAfterRefusal() async throws {
+        let folder = try makeFolder(["Plan.txt": "local"])
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        let lookups = LockedValue(0)
+        let answering = MockRequesting { (Data(), $0.httpMethod == "PROPFIND" ? 404 : 412, nil) }
+        let session = SuspendingRequesting(suspending: { $0.httpMethod == "PROPFIND" && lookups.withValue { $0 += 1; return $0 } == 2 }, through: answering)
+        let server = makeServer(session: session)
+
+        let upload = Task {
+            try await server.upload(folder.appendingPathComponent("Plan.txt"), to: "/", force: true)
+        }
+
+        #expect(try await eventually { session.suspendedCount == 1 })
+        upload.cancel()
+
+        let result = await upload.result
+
+        #expect(throws: CancellationError.self) {
+            try result.get()
+        }
+    }
+
     @Test("A forced upload does not mind when the same version arrives after the lookup", arguments: [false, true])
     func interveningSameVersion(exists: Bool) async throws {
         let folder = try makeFolder(["Plan.txt": "local"])

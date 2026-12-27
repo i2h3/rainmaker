@@ -792,7 +792,7 @@ public final class Server: Sendable {
     ///
     /// Upload a single large file in chunks which the server assembles into the file at the given remote path.
     ///
-    /// This is the chunked counterpart of the single request in ``uploadFile(_:to:force:chunkSize:)``, which decides between the two. The transfer follows the server's chunked upload protocol: a folder named by ``uploadTransferName(for:size:modification:)`` is created below ``uploadsAddress``, every chunk is sent into it under its one-based position, and a final move of the folder's virtual `.file` makes the server assemble the chunks into the destination. A folder left behind by an interrupted attempt is removed before the transfer starts over, so the server never assembles chunks of two attempts. A failure before the final move removes the folder again.
+    /// This is the chunked counterpart of the single request in ``uploadFile(_:to:force:chunkSize:)``, which decides between the two. The transfer follows the server's chunked upload protocol: a folder named by ``uploadTransferName(for:size:modification:)`` is created below ``uploadsAddress``, every chunk is sent into it under its one-based position, and a final move of the folder's virtual `.file` makes the server assemble the chunks into the destination. A folder left behind by an interrupted attempt is removed before the transfer starts over, so the server never assembles chunks of two attempts. A failure or a cancellation before the final move removes the folder again through ``cleanUp(within:_:)``.
     ///
     /// Every request names the final destination in its `Destination` header, which is what makes a server backed by an object storage stream the chunks straight into their final place, and the total size in `OC-Total-Length`, which a server keeping its files locally checks against the assembled size before it puts the file in place and which lets both reject a file exceeding the quota before the first chunk is stored.
     ///
@@ -838,9 +838,12 @@ public final class Server: Sendable {
             guard (attributes[.size] as? NSNumber)?.int64Value == size, attributes[.modificationDate] as? Date == modification else {
                 throw RainmakerError.sourceChanged(source)
             }
+
+            // The last step could not tell a request which was never sent from one without an answer, and would leave the chunks behind.
+            try Task.checkCancellation()
         } catch {
-            // The folder is removed on a best effort basis so that a failed transfer does not occupy the account's quota until the server expires it. A failure of the removal must not mask the error being reported.
-            try? await deleteUploadTransfer(transfer)
+            // The folder is removed on a best effort basis so that a failed transfer does not occupy the account's quota until the server expires it.
+            await cleanUp { try await self.deleteUploadTransfer(transfer) }
             throw error
         }
 
@@ -868,6 +871,8 @@ public final class Server: Sendable {
             var remaining = length
 
             while remaining > 0 {
+                try Task.checkCancellation()
+
                 let count = Int(min(Int64(Self.stagingBufferSize), remaining))
 
                 guard let buffer = try handle.read(upToCount: count), buffer.isEmpty == false else {
@@ -969,8 +974,9 @@ public final class Server: Sendable {
 
         // Only these prove that the server refused to assemble the chunks, so that they are of no use any more.
         // It may still be reading them after any other one: a proxy answers with `408` or `504` when it does not want to wait any longer, and with `423` when it sent the request once more meanwhile, because the file is locked until it is assembled.
+        // A `404` proves nothing either: the server answers with it when somebody else deleted the destination, but a proxy may do so at any time.
         if [.badRequest, .forbidden, .conflict, .preconditionFailed].contains(response.status) {
-            try? await deleteUploadTransfer(transfer)
+            await cleanUp { try await self.deleteUploadTransfer(transfer) }
         }
 
         // A missing parent collection makes the server respond with a conflict, as it does for a single request.
@@ -1002,6 +1008,31 @@ public final class Server: Sendable {
         guard response.status == .noContent || response.status == .notFound else {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
+    }
+
+    ///
+    /// Remove what a failed or cancelled call has left on the server, before that call reports its error.
+    ///
+    /// A failure of the removal is not reported, because it must not mask the error of the call.
+    ///
+    /// - Parameters:
+    ///     - seconds: How long to wait for the server. The call does not end before, so without a connection this should not take as long as a request does by default.
+    ///     - removal: Sends the request which removes it.
+    ///
+    func cleanUp(within seconds: TimeInterval = 10, _ removal: @escaping @Sendable () async throws -> Void) async {
+        // A request of a cancelled task fails at once, so the removal gets a task of its own, which does not inherit the cancellation. It is awaited because another attempt uses the same names on the server.
+        let task = Task {
+            _ = try? await removal()
+        }
+
+        // The timeout of a request would not do, because it does not count while a session with `waitsForConnectivity` has no connection.
+        let limit = Task {
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            task.cancel()
+        }
+
+        await task.value
+        limit.cancel()
     }
 
     // MARK: - Factory Methods
@@ -1088,7 +1119,7 @@ public final class Server: Sendable {
     ///     - address: HTTP address of the Nextcloud host.
     ///     - password: In most cases, this is the app password and not the account password.
     ///     - user: The Nextcloud user name used to identify as.
-    ///     - session: A ``Requesting`` object (e.g. a `URLSession`) to use for network requests. Defaults to a new ephemeral `URLSession`.
+    ///     - session: A ``Requesting`` object (e.g. a `URLSession`) to use for network requests. Defaults to a new ephemeral `URLSession`. Let running calls end before you invalidate it, because one which fails can still send a request, such as that which removes the chunks of an upload, and an invalidated `URLSession` terminates the app then.
     ///     - webSocket: A ``WebSocketConnecting`` object (e.g. a `URLSession`) to open the `notify_push` WebSocket with, used by ``events(_:)`` with the ``ServerEventTransport/automatic`` transport on every platform but watchOS. It is a separate parameter from `session` only because a `URLSession` typed as `any Requesting` does not expose its WebSocket features. Defaults to a new ephemeral `URLSession`, matching `session`, since notify_push authenticates over the socket itself and needs no persistent cookie, credential, or cache storage.
     ///     - userAgent: The user agent to report as in HTTP request headers.
     ///
@@ -1227,7 +1258,7 @@ extension Server: Serving {
     /// In a directory, links to other directories and broken ones are left out, and what the server holds in their place stays there, also with `force`. The same goes for pipes, sockets and devices. With `force`, a directory takes the place of a remote file even when everything in it is left out.
     ///
     /// A file larger than `chunkSize` is not sent in a single request but as a sequence of chunks the server assembles once the last one has arrived, which keeps uploads of large files within the request size and time limits of the server and any reverse proxy in front of it.
-    /// The chunks are staged in a folder below ``uploadsAddress`` and sent one after another. That folder is removed again when a chunk cannot be sent or when the server refuses to assemble them, unless the upload was cancelled or the server cannot be reached any more.
+    /// The chunks are staged in a folder below ``uploadsAddress`` and sent one after another. That folder is removed again when the upload fails or is cancelled before all of them have arrived, or when the server refuses to assemble them, unless somebody else deleted the file on the server meanwhile or the server cannot be reached any more. The upload ends after that, or after ten seconds without an answer, so wait for its end before uploading the same file again. When it took those ten seconds, the server may still remove the folder later, and with it the chunks of a new attempt, so give it the time an upload with an open outcome needs, as described below.
     /// The chunk size is raised to ``minimumChunkSize`` when a smaller one is requested, because a server backed by an object storage rejects smaller chunks, and beyond that as far as needed for the file to fit into the ten thousand chunks a transfer may consist of. It should not exceed the ``ChunkedUpload/maxSize`` the server advertises, which is not enforced here because the server does not enforce it either.
     /// A file which changes while it is being uploaded is not assembled on the server; the upload fails with ``RainmakerError/sourceChanged(_:)`` instead.
     /// The server answers the last request only once it has assembled the file. The upload allows it five to 30 minutes for that, depending on the size of the file and even when the session allows less for a request, but a reverse proxy in front of the server may end the wait earlier with `504`.
@@ -1256,6 +1287,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/sourceChanged(_:)`` when a file changed while it was being uploaded in chunks.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `507` when the account's quota is exhausted.
     ///     - `CocoaError` with the code `fileReadUnknown`, whose `filePath` names the file, when a file which has to be sent cannot be opened, or when the source is neither a file nor a directory but a pipe, a socket or a device. The server's version of the file stays as it is.
+    ///     - `URLError` with the code `cancelled` when the calling task is cancelled during a request, or `CancellationError` when it is cancelled between two of them.
     ///
     public func upload(_ source: URL, to destination: String, force: Bool = false, chunkSize: Int = Server.defaultChunkSize) async throws {
         try requireCredentials()
@@ -2245,8 +2277,8 @@ extension Server: Serving {
     ///
     /// A conversation federated from another server cannot receive files this way, which its server answers with `406`.
     ///
-    /// Three steps run in turn, each within the calling task: a request which asks the server for a private draft folder, the upload of the file into it, and a request which moves the file from there into the shared folder and posts the message. Nobody but the account sees the draft folder, and the file is deleted from it again when posting the message fails before the server moved it, while a file the server moved before failing stays in the shared folder without a message. That is what happens to a caption which makes the stored message exceed 32000 characters, a limit the server counts after escaping the caption, which turns every character beyond plain ASCII into six characters or more, so a caption should stay well below it. Cancelling the calling task while the message is posted can leave the file in the draft folder as well.
-    /// The name of the file in the draft folder is derived from the conversation, the file name, the size and the modification date, so that sending the same file again after a failure overwrites the draft left behind rather than adding another one, while two sends of the same file into the same conversation at the same time share one draft and one of them can fail with ``RainmakerError/notFound``.
+    /// Three steps run in turn, each within the calling task: a request which asks the server for a private draft folder, the upload of the file into it, and a request which moves the file from there into the shared folder and posts the message. Nobody but the account sees the draft folder, and the file is deleted from it again when posting the message fails or the sending is cancelled before the server moved it, while a file the server moved before failing stays in the shared folder without a message. That is what happens to a caption which makes the stored message exceed 32000 characters, a limit the server counts after escaping the caption, which turns every character beyond plain ASCII into six characters or more, so a caption should stay well below it. A cancelled sending ends after that removal, or after ten seconds without an answer, twenty for a file sent in chunks. A file whose message reached the server before the cancellation can be sent all the same, and one the server is still storing at that moment can stay in the draft folder.
+    /// The name of the file in the draft folder is derived from the conversation, the file name, the size and the modification date, so that sending the same file again after a failure overwrites the draft left behind rather than adding another one, while two sends of the same file into the same conversation at the same time share one draft, so that one or both of them can fail, for example with ``RainmakerError/notFound``, ``RainmakerError/destinationChanged(_:)`` or ``RainmakerError/unexpectedStatus(code:)`` with `423`.
     /// A file larger than ``defaultChunkSize`` is uploaded in chunks, exactly as ``upload(_:to:force:chunkSize:)`` does.
     ///
     /// - Parameters:
@@ -2300,6 +2332,10 @@ extension Server: Serving {
         } catch RainmakerError.unexpectedStatus(code: HTTPStatus.insufficientStorage.rawValue) {
             // The upload reports an exhausted quota as a plain status, which would make the same condition surface differently depending on the step it hit.
             throw RainmakerError.insufficientStorage
+        } catch where Task.isCancelled {
+            // The file can have arrived all the same. After any other failure the draft is left alone, because another send of the same file may be using it.
+            await cleanUp { try await self.delete("/\(draftPath)") }
+            throw error
         }
 
         let talkMetaData = try caption.map { try String(decoding: jsonEncoder.encode(["caption": $0]), as: UTF8.self) }
@@ -2311,7 +2347,7 @@ extension Server: Serving {
             try validateChatResponse(urlResponse, expecting: .ok)
         } catch {
             // Only the account sees the draft folder, so a file left there is clutter rather than a leak, which is why a failure to delete it is not reported over the error which matters.
-            try? await delete("/\(draftPath)")
+            await cleanUp { try await self.delete("/\(draftPath)") }
             throw error
         }
     }

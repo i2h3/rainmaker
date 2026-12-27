@@ -8,6 +8,7 @@ import Foundation
 /// A ``Requesting`` test double which answers a given number of requests through a ``MockRequesting`` and keeps every request after those in flight until the task which sent it is cancelled.
 ///
 /// Data requests and uploads count alike, while downloads are answered unless ``suspendsDownloads`` says to count and suspend them as well.
+/// Created with ``init(suspending:through:)``, it suspends the requests a test selects instead of counting, and refuses those of a task which is cancelled already.
 ///
 /// A ``MockRequesting`` answers synchronously, so it cannot prove that cancelling a task cancels the request that task is waiting for. This double can: a suspended request ends as a `URLSession` data task does when its task is cancelled, by throwing `URLError.cancelled`, and a request whose task is never cancelled never ends.
 ///
@@ -21,6 +22,11 @@ final class SuspendingRequesting: Requesting, @unchecked Sendable {
     /// The number of requests answered through ``answering`` before every further request is suspended.
     ///
     private let answeredCount: Int
+
+    ///
+    /// Selects the requests to suspend, or `nil` when ``answeredCount`` decides.
+    ///
+    private let shouldSuspend: (@Sendable (URLRequest) -> Bool)?
 
     ///
     /// Whether downloads are counted and suspended like data requests and uploads rather than always answered, which a test of cancelling ``Server/downloadAttachment(at:ofNote:to:force:)`` needs.
@@ -58,6 +64,23 @@ final class SuspendingRequesting: Requesting, @unchecked Sendable {
         self.answeredCount = answeredCount
         self.answering = answering
         self.suspendsDownloads = suspendsDownloads
+        shouldSuspend = nil
+    }
+
+    ///
+    /// Create a double suspending exactly the selected requests, downloads included, and answering every other one.
+    ///
+    /// A request from a task which is cancelled already fails with `URLError.cancelled` without reaching `answering`, as it does with a `URLSession`, which ``URLSessionCancellationTests`` proves. This is how a test finds out whether what a cancelled call cleans up is really sent.
+    ///
+    /// - Parameters:
+    ///     - shouldSuspend: Whether to suspend the given request.
+    ///     - answering: The mock which answers the other requests.
+    ///
+    init(suspending shouldSuspend: @escaping @Sendable (URLRequest) -> Bool, through answering: MockRequesting) {
+        self.shouldSuspend = shouldSuspend
+        self.answering = answering
+        answeredCount = 0
+        suspendsDownloads = true
     }
 
     ///
@@ -73,7 +96,7 @@ final class SuspendingRequesting: Requesting, @unchecked Sendable {
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        guard receive() else {
+        guard try receive(request) else {
             return try await answering.data(for: request)
         }
 
@@ -81,7 +104,7 @@ final class SuspendingRequesting: Requesting, @unchecked Sendable {
     }
 
     func download(for request: URLRequest, delegate: (any URLSessionTaskDelegate)?) async throws -> (URL, URLResponse) {
-        guard suspendsDownloads, receive() else {
+        guard suspendsDownloads, try receive(request) else {
             return try await answering.download(for: request, delegate: delegate)
         }
 
@@ -91,7 +114,7 @@ final class SuspendingRequesting: Requesting, @unchecked Sendable {
     func upload(for request: URLRequest, fromFile fileURL: URL, delegate: (any URLSessionTaskDelegate)?) async throws -> (Data, URLResponse) {
         receivedUploadSources.withValue { $0.append(fileURL) }
 
-        guard receive() else {
+        guard try receive(request) else {
             return try await answering.upload(for: request, fromFile: fileURL, delegate: delegate)
         }
 
@@ -101,13 +124,21 @@ final class SuspendingRequesting: Requesting, @unchecked Sendable {
     ///
     /// Count a received request and tell whether it is one to suspend rather than to answer.
     ///
-    private func receive() -> Bool {
+    private func receive(_ request: URLRequest) throws -> Bool {
         let index = counts.withValue { counts in
             counts.received += 1
             return counts.received
         }
 
-        return index > answeredCount
+        guard let shouldSuspend else {
+            return index > answeredCount
+        }
+
+        guard Task.isCancelled == false else {
+            throw URLError(.cancelled)
+        }
+
+        return shouldSuspend(request)
     }
 
     ///
