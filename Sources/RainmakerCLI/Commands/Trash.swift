@@ -63,7 +63,7 @@ struct Trash: AsyncParsableCommand {
     /// Trash bin restore subcommand.
     ///
     struct Restore: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Restore an item from the trash bin to its original location.")
+        static let configuration = CommandConfiguration(abstract: "Restore an item from the trash bin to its original location, or to the root directory when its original directory does not exist any more.")
 
         @OptionGroup
         var authenticatedArguments: AuthenticatedArguments

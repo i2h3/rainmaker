@@ -23,7 +23,7 @@ struct Download: AsyncParsableCommand {
     ///
     /// The local directory to download the source into, or `nil` for the current one.
     ///
-    @Option(help: "Local directory to download to. Defaults to the current directory, but has to be given with --force.")
+    @Option(help: "Local directory to put the file or the content of the directory into. It has to exist for a single file. Defaults to the current directory, but has to be given with --force.")
     var destination: String?
 
     ///

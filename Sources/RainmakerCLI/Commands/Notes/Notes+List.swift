@@ -14,7 +14,7 @@ extension Notes {
     /// The plain output of a listing of changes ends with `#cursor`, `#etag` and `#last-modified` lines, so that the values `--cursor`, `--if-none-match` and `--changed-since` take are at hand without the JSON output.
     ///
     struct List: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "List the notes of the authenticated user, all of them, those changed since a moment, or one chunk of those.")
+        static let configuration = CommandConfiguration(abstract: "List the notes of the authenticated user, all of them, those changed since a moment, or one chunk of those.", discussion: "The plain output shows the title of each listed note. Use '--output-format json' to see the identifiers the other subcommands take.")
 
         ///
         /// The credentials, which every notes feature requires.

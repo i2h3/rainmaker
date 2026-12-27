@@ -20,7 +20,7 @@ struct Watch: AsyncParsableCommand {
     @OptionGroup
     var unauthenticatedArguments: UnauthenticatedArguments
 
-    @Option(help: "The polling interval in seconds used when notify_push is unavailable or not used.")
+    @Option(help: "The polling interval in seconds used when notify_push is unavailable or not used. Polling prints notifications, files and activities at this interval without asking the server, so they do not mean that something changed.")
     var pollInterval: Double = 30
 
     @Option(help: "How to learn about changes: 'automatic' prefers notify_push and polls when it is unavailable, 'polling' only polls.")

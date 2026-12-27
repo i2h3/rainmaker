@@ -11,7 +11,7 @@ import Rainmaker
 /// Either way it prints the settings as the server has them afterwards, which after a change includes the values the server sanitized. This type shadows the library's settings model of the same name within this module, which is why the settings are only ever referred to through type inference here.
 ///
 struct NotesSettings: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Show or change where and how the notes app stores the notes of the authenticated user. Requires authentication and the server's notes app.")
+    static let configuration = CommandConfiguration(abstract: "Show or change where and how the notes app stores the notes of the authenticated user. Requires authentication and the server's notes app.", discussion: "The plain output is only the path of the notes folder. Use '--output-format json' to see every setting.")
 
     ///
     /// The credentials, which every notes feature requires.
@@ -40,7 +40,7 @@ struct NotesSettings: AsyncParsableCommand {
     ///
     /// The new file extension for notes created from now on.
     ///
-    @Option(help: "Give the notes created from now on this file extension, such as '.md' or '.txt'.")
+    @Option(help: "Give the notes created from now on this file extension, such as '.md' or '.txt'. Use neither upper-case letters nor a second dot, because the notes app does not find notes with an extension such as '.TXT2' or '.tar.gz'.")
     var fileSuffix: String?
 
     ///
@@ -56,9 +56,9 @@ struct NotesSettings: AsyncParsableCommand {
     var showHiddenFiles: Bool?
 
     ///
-    /// Whether the web interface is to open the most recent note when it starts.
+    /// Whether the web interface is to open the note viewed last when it starts.
     ///
-    @Option(help: "Whether the web interface opens the most recently edited note when it starts, 'true' or 'false'. Requires notes app 6.1.0 or newer.")
+    @Option(help: "Whether the web interface opens the note viewed last when it starts, 'true' or 'false'. Requires notes app 6.1.0 or newer.")
     var loadRecentNoteOnStartUp: Bool?
 
     ///

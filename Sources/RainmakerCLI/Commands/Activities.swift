@@ -25,7 +25,7 @@ struct Activities: AsyncParsableCommand {
     @Option(help: "Which subset of the stream to list. Run the activity-filters subcommand to discover what a server offers.")
     var filter: String = ActivityFilter.all
 
-    @Option(help: "The identifier of the activity to continue after, exclusively.")
+    @Option(help: "The identifier of the activity to continue after, exclusively. It is the lastGiven value of the previous page, or the highest id in it with --sort asc, which only --output-format json shows.")
     var since: Int = 0
 
     @Option(help: "How many activities to list at most, within 1 to 200.")
@@ -40,7 +40,7 @@ struct Activities: AsyncParsableCommand {
     @Option(help: "The identifier of a single object to narrow the stream down to. Only effective together with --object-type.")
     var objectId: String?
 
-    @Flag(help: "Include the thumbnails of the files the activities refer to.")
+    @Flag(help: "Include the thumbnails of the files the activities refer to, which only --output-format json shows.")
     var previews = false
 
     func run() async throws {

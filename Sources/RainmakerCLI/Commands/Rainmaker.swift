@@ -17,6 +17,6 @@ struct Rainmaker: AsyncParsableCommand {
             subcommands.append(RecordFixtures.self)
         #endif
 
-        return CommandConfiguration(subcommands: subcommands)
+        return CommandConfiguration(commandName: "rainmaker-cli", subcommands: subcommands, helpNames: .long)
     }()
 }

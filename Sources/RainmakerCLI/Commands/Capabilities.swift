@@ -9,7 +9,7 @@ import Rainmaker
 /// Server capabilities retrieval.
 ///
 struct Capabilities: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Fetch the capabilities advertised by a server. Authentication is optional.")
+    static let configuration = CommandConfiguration(abstract: "Fetch the capabilities advertised by a server. Authentication is optional.", discussion: "The plain output is only the version of the server, so use '--output-format json' for the capabilities.")
 
     @OptionGroup
     var unauthenticatedArguments: UnauthenticatedArguments

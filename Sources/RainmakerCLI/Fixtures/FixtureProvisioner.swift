@@ -24,7 +24,7 @@
         ///
         /// The folder inside the account the seeded notes are placed in, relative to its root.
         ///
-        /// Looked up from the server by ``FixtureOrchestrator`` rather than assumed, because the notes app derives this from the account's locale and ignores notes anywhere else. See ``Server/notesSettings()``.
+        /// Looked up from the server by ``FixtureOrchestrator`` rather than assumed, because the notes app derives this from the account's language and ignores notes anywhere else. See ``Server/notesSettings()``.
         ///
         let notesFolder: String
 
