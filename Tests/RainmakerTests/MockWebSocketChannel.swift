@@ -8,7 +8,7 @@ import Foundation
 /// A scripted ``WebSocketChannel`` for tests: it replays a fixed sequence of frames, records what was sent, answers pings as scripted, and then either closes or waits until cancelled or closed.
 ///
 /// It is an actor so its mutable state is serialized safely; the synchronous ``resume()`` protocol requirement is satisfied by a `nonisolated` no-op, and ``cancel()`` records the close in ``closure``, which ends any wait for it.
-/// By default its waits observe task cancellation, which `URLSessionWebSocketTask` does not; ``ignoresTaskCancellation`` makes ``receive()`` behave like the latter, so the transport's teardown is exercised against the framework it actually runs on.
+/// By default its waits observe task cancellation, which `URLSessionWebSocketTask` does not; ``ignoresTaskCancellation`` makes ``receive()`` behave like the latter in an executable linked for macOS 14 or newer, so the transport's teardown is exercised against the framework it runs on there.
 ///
 actor MockWebSocketChannel: WebSocketChannel {
     ///
@@ -22,9 +22,14 @@ actor MockWebSocketChannel: WebSocketChannel {
     private let closesWhenExhausted: Bool
 
     ///
-    /// Whether ``receive()`` ignores task cancellation once the frames are exhausted and ends only when the channel is closed, as `URLSessionWebSocketTask` does.
+    /// Whether ``receive()`` ignores task cancellation once the frames are exhausted and ends only when the channel is closed, as `URLSessionWebSocketTask` does in an executable linked for macOS 14 or newer.
     ///
     private let ignoresTaskCancellation: Bool
+
+    ///
+    /// How long ``receive()`` waits before it replays the first frame, as a server does which is slow to check the credentials.
+    ///
+    private let answerDelay: TimeInterval
 
     ///
     /// How pings are answered.
@@ -57,13 +62,15 @@ actor MockWebSocketChannel: WebSocketChannel {
     /// - Parameters:
     ///     - frames: The frames to replay in order.
     ///     - closesWhenExhausted: Whether to report a drop once the frames run out. Defaults to `false`, which keeps the connection open until cancelled or closed.
-    ///     - ignoresTaskCancellation: Whether keeping the connection open ignores task cancellation and ends only when the channel is closed, as `URLSessionWebSocketTask` does. Defaults to `false`.
+    ///     - ignoresTaskCancellation: Whether keeping the connection open ignores task cancellation and ends only when the channel is closed. Defaults to `false`.
+    ///     - answerDelay: How long the first frame takes to arrive, in seconds. Defaults to `0`.
     ///     - pingBehavior: How pings are answered. Defaults to answering every ping.
     ///
-    init(frames: [WebSocketFrame], closesWhenExhausted: Bool = false, ignoresTaskCancellation: Bool = false, pingBehavior: MockPingBehavior = .pong) {
+    init(frames: [WebSocketFrame], closesWhenExhausted: Bool = false, ignoresTaskCancellation: Bool = false, answerDelay: TimeInterval = 0, pingBehavior: MockPingBehavior = .pong) {
         self.frames = frames
         self.closesWhenExhausted = closesWhenExhausted
         self.ignoresTaskCancellation = ignoresTaskCancellation
+        self.answerDelay = answerDelay
         self.pingBehavior = pingBehavior
     }
 
@@ -78,6 +85,16 @@ actor MockWebSocketChannel: WebSocketChannel {
     }
 
     func receive() async throws -> WebSocketFrame {
+        let answer = Date().addingTimeInterval(index == 0 ? answerDelay : 0)
+
+        while Date() < answer {
+            try await Task.sleep(nanoseconds: 5_000_000)
+
+            if closure.isClosed {
+                throw MockWebSocketError.closed
+            }
+        }
+
         if index < frames.count {
             let frame = frames[index]
             index += 1

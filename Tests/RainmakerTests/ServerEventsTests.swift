@@ -43,14 +43,14 @@ import Testing
     ///
     /// Build the event stream through a coordinator configured with tiny retry and backoff timing so the tests run quickly.
     ///
-    private func makeStream(server: Server, options: ServerEventOptions, pingInterval: TimeInterval = 30, pongTimeout: TimeInterval = 10, rediscoverInterval: TimeInterval = 0.3, maximumConnectionFailures: Int = 3) -> AsyncThrowingStream<ServerEvent, Error> {
+    private func makeStream(server: Server, options: ServerEventOptions, pingInterval: TimeInterval = 30, pongTimeout: TimeInterval = 10, authenticationTimeout: TimeInterval = 60, rediscoverInterval: TimeInterval = 0.3, maximumConnectionFailures: Int = 3) -> AsyncThrowingStream<ServerEvent, Error> {
         AsyncThrowingStream { continuation in
             guard server.user != nil, server.password != nil else {
                 continuation.finish(throwing: RainmakerError.credentialsRequired)
                 return
             }
 
-            let coordinator = ServerEventCoordinator(server: server, options: options, logger: Logger(subsystem: "RainmakerTests", category: "ServerEvents"), maximumAuthenticationAttempts: 2, maximumConnectionFailures: maximumConnectionFailures, authenticationRetryInterval: 0.02, rediscoverInterval: rediscoverInterval, backoffCeiling: 0.05, initialBackoff: 0.01, pingInterval: pingInterval, pongTimeout: pongTimeout)
+            let coordinator = ServerEventCoordinator(server: server, options: options, logger: Logger(subsystem: "RainmakerTests", category: "ServerEvents"), maximumAuthenticationAttempts: 2, maximumConnectionFailures: maximumConnectionFailures, authenticationRetryInterval: 0.02, rediscoverInterval: rediscoverInterval, backoffCeiling: 0.05, initialBackoff: 0.01, pingInterval: pingInterval, pongTimeout: pongTimeout, authenticationTimeout: authenticationTimeout)
             let task = Task {
                 await coordinator.run(into: continuation)
             }
@@ -251,12 +251,25 @@ import Testing
         let silent = { MockWebSocketChannel(frames: [], ignoresTaskCancellation: true) }
         let connector = MockWebSocketConnecting(channels: [silent(), silent(), silent()])
         let server = makeServer(session: MockRequesting(string: capabilities(pushing: ["notifications"])), webSocket: connector)
-        let stream = makeStream(server: server, options: ServerEventOptions(subjects: [.notifications], pollInterval: 0.03), pongTimeout: 0.03, rediscoverInterval: 30)
+        let stream = makeStream(server: server, options: ServerEventOptions(subjects: [.notifications], pollInterval: 0.03), authenticationTimeout: 0.03, rediscoverInterval: 30)
 
-        // Only closing the channel ends its receive(), as with a `URLSessionWebSocketTask`.
+        // Only closing the channel ends its receive().
         let events = try await firstEvents(2, from: stream)
         #expect(events == [.connected, .notifications])
         #expect(connector.openedChannelCount == 3)
+    }
+
+    @Test("Keeps The Socket When The Server Answers The Credentials Later Than It May Answer A Ping", .enabled(if: ServerEventCoordinator.platformSupportsWebSocket))
+    func keepsTheSocketWhenTheServerAnswersTheCredentialsLate() async throws {
+        let slow = MockWebSocketChannel(frames: [.text("authenticated")], answerDelay: 0.3)
+        let connector = MockWebSocketConnecting(channels: [slow, MockWebSocketChannel(frames: [.text("authenticated")])])
+        let server = makeServer(session: MockRequesting(string: capabilities(pushing: ["notifications"])), webSocket: connector)
+        let stream = makeStream(server: server, options: ServerEventOptions(subjects: [.notifications], pollInterval: 100, emitConnectedOnStart: false), pongTimeout: 0.03)
+
+        // The second socket would answer at once, so only the count tells that the first one was not given up.
+        let events = try await firstEvents(1, from: stream)
+        #expect(events == [.connected])
+        #expect(connector.openedChannelCount == 1)
     }
 
     @Test("Authenticated Connection Resets The Connection Failure Count", .enabled(if: ServerEventCoordinator.platformSupportsWebSocket))

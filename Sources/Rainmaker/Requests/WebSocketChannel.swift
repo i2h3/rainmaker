@@ -42,6 +42,7 @@ public protocol WebSocketChannel: Sendable {
     /// Close the channel, which ends any outstanding ``receive()``, ``send(_:)`` and ``sendPing()`` with an error.
     ///
     /// The transport relies on this to end a session and to end a ping whose pong does not arrive in time, because a conformer's receiving, sending and pinging need not observe task cancellation.
+    /// The channel of `URLSession` falls short of it in an executable linked for macOS 13 or older, as `swift build` links one for a package which supports such a system: there, closing it ends neither an outstanding ``receive()`` nor a ``send(_:)`` which still waits for the connection.
     /// It is called more than once per connection, possibly concurrently, so it must be safe to repeat.
     ///
     func cancel()

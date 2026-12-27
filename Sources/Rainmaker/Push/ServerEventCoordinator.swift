@@ -70,9 +70,14 @@ struct ServerEventCoordinator {
     var pingInterval: TimeInterval = 30
 
     ///
-    /// How long a WebSocket connection may wait for the answer to its credentials and for the pong of a liveness ping before it is considered dead and reconnected.
+    /// How long a WebSocket connection may wait for the pong of a liveness ping before it is considered dead and closed, see ``PushNotificationsConnection/pongTimeout``.
     ///
     var pongTimeout: TimeInterval = 10
+
+    ///
+    /// How long a WebSocket connection may wait for the answer to its credentials before it is closed and counts as one which failed, see ``PushNotificationsConnection/authenticationTimeout``.
+    ///
+    var authenticationTimeout: TimeInterval = 60
 
     ///
     /// Whether the platform lets an app rely on a WebSocket connection, which decides whether the ``ServerEventTransport/automatic`` transport considers `notify_push` at all.
@@ -199,7 +204,7 @@ struct ServerEventCoordinator {
         var request = URLRequest(url: endpoint)
         request.setValue(server.userAgent, forHTTPHeaderField: "User-Agent")
 
-        let connection = PushNotificationsConnection(webSocket: server.webSocket, request: request, user: user, password: password, subjects: pushedSubjects, listenFileIDs: options.listenFileIDs, logger: logger, pingInterval: pingInterval, pongTimeout: pongTimeout)
+        let connection = PushNotificationsConnection(webSocket: server.webSocket, request: request, user: user, password: password, subjects: pushedSubjects, listenFileIDs: options.listenFileIDs, logger: logger, pingInterval: pingInterval, pongTimeout: pongTimeout, authenticationTimeout: authenticationTimeout)
         let backstopInterval = options.backstopPollInterval
         let pollInterval = options.pollInterval
 
