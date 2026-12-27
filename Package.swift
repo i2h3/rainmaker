@@ -35,7 +35,11 @@ let package = Package(
             "Rainmaker",
             "RainmakerTestServerTags",
         ]),
-        .testTarget(name: "RainmakerCLITests", dependencies: [.product(name: "ArgumentParser", package: "swift-argument-parser"), "RainmakerCLI"]),
+        // Xcode 26 does not find the module of an executable target when it builds tests for a simulator, so these tests are empty except on macOS.
+        .testTarget(name: "RainmakerCLITests", dependencies: [
+            .product(name: "ArgumentParser", package: "swift-argument-parser", condition: .when(platforms: [.macOS])),
+            .target(name: "RainmakerCLI", condition: .when(platforms: [.macOS])),
+        ]),
         .testTarget(name: "RainmakerTests", dependencies: ["Rainmaker", "RainmakerTestServerTags"], resources: [.copy("Responses")]),
     ]
 )
