@@ -515,10 +515,18 @@ public final class Server: Sendable {
     private func uploadFile(_ source: URL, to remoteFilePath: String, force: Bool, chunkSize: Int) async throws {
         logger.debug("Uploading file from \"\(source.compatibilityPath(percentEncoded: false))\" to \"\(remoteFilePath)\" \(force ? "with" : "without") force...")
 
+        // An error names the file as the caller does.
+        let sourcePath = source.compatibilityPath(percentEncoded: false)
+
         // A symbolic link stands for the file it leads to, whose size and date count.
         let source = source.resolvingSymlinksInPath()
         let attributes = try fileManager.attributesOfItem(atPath: source.compatibilityPath(percentEncoded: false))
         let localModification = attributes[.modificationDate] as? Date
+
+        // A pipe, a socket or a device has no size which says when all of its content has been sent, so nothing or only a part of it would arrive.
+        guard attributes[.type] as? FileAttributeType == .typeRegular else {
+            throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: sourcePath])
+        }
 
         // Determine the current remote state to decide on conflicts and skipping.
         let remoteItem: Item?
@@ -542,6 +550,8 @@ public final class Server: Sendable {
                 return
             }
         }
+
+        try checkReadability(of: source)
 
         // A file larger than a chunk is not sent in one request but staged in chunks the server assembles, which keeps it within the request size and time limits of the server and any reverse proxy in front of it.
         let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
@@ -584,6 +594,26 @@ public final class Server: Sendable {
         guard response.status == .created || response.status == .noContent else {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
+    }
+
+    ///
+    /// Make sure that a local file can be read, before anything on the server is changed for it.
+    ///
+    /// `URLSession` does not report a file it cannot open but sends an empty body, which leaves an empty file on the server, also in place of a good one.
+    /// ``uploadFile(_:to:force:chunkSize:)`` therefore calls this before it sends a file, and ``uploadDirectory(_:to:force:chunkSize:)`` before it deletes a remote folder a file takes the place of.
+    ///
+    /// shortcut: a file which disappears between this and the moment the session opens it still arrives empty, send it from a copy if that ever happens.
+    ///
+    /// - Throws: A `CocoaError` with the code `fileReadUnknown` when the file cannot be opened.
+    ///
+    private func checkReadability(of file: URL) throws {
+        let path = file.compatibilityPath(percentEncoded: false)
+
+        guard let handle = FileHandle(forReadingAtPath: path) else {
+            throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: path])
+        }
+
+        try handle.close()
     }
 
     ///
@@ -656,6 +686,13 @@ public final class Server: Sendable {
 
         // Delete remote items which are of another kind locally. This comes first, because neither can a file take the place of a folder, nor a folder the one of a file.
         if force {
+            // All of the files are checked before the first folder goes, because the server would hold neither of the two when the upload ends in between.
+            for item in remoteItems where item.isDirectory {
+                if let file = localFiles[names(of: item, below: destination)] {
+                    try checkReadability(of: file)
+                }
+            }
+
             for item in remoteItems where (item.isDirectory ? localFiles : localDirectories)[names(of: item, below: destination)] != nil {
                 try await delete(item.path)
             }
@@ -1152,10 +1189,10 @@ extension Server: Serving {
     /// The local modification date of an uploaded file is preserved on the server via the `X-OC-Mtime` header so that future synchronization runs can detect unchanged files.
     /// The server keeps it in whole seconds, so a remote file counts as unchanged when it is from the same second as the local file and has the same size.
     /// One from the same second with another size is overwritten, because nobody can tell which of the two is newer.
-    /// The header is omitted for a modification date at or before the Unix epoch and for one which cannot be expressed as a whole number of seconds, in which case the server records the upload time instead.
+    /// The header is omitted for a modification date up to 86400 seconds after the Unix epoch, which the server refuses, and for one which cannot be expressed as a whole number of seconds. The server records the upload time instead then.
     ///
     /// A symbolic link is uploaded under its own name as the file it leads to, and one given as the source may also lead to a directory.
-    /// In a directory, links to other directories and broken ones are left out, and what the server holds in their place stays there, also with `force`.
+    /// In a directory, links to other directories and broken ones are left out, and what the server holds in their place stays there, also with `force`. The same goes for pipes, sockets and devices.
     ///
     /// A file larger than `chunkSize` is not sent in a single request but as a sequence of chunks the server assembles once the last one has arrived, which keeps uploads of large files within the request size and time limits of the server and any reverse proxy in front of it.
     /// The chunks are staged in a folder below ``uploadsAddress`` and sent one after another. That folder is removed again when a chunk cannot be sent or when the server refuses to assemble them, unless the upload was cancelled or the server cannot be reached any more.
@@ -1182,6 +1219,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/directoryNotEmpty`` when a directory is uploaded into a non-empty remote directory while `force` is `false`.
     ///     - ``RainmakerError/sourceChanged(_:)`` when a file changed while it was being uploaded in chunks.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `507` when the account's quota is exhausted.
+    ///     - `CocoaError` with the code `fileReadUnknown` when a file which has to be sent cannot be opened, or when the source is neither a file nor a directory but a pipe, a socket or a device. The server's version of the file stays as it is.
     ///
     public func upload(_ source: URL, to destination: String, force: Bool = false, chunkSize: Int = Server.defaultChunkSize) async throws {
         try requireCredentials()
@@ -2186,6 +2224,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/readOnly`` when the conversation is read-only or the account may not chat in it.
     ///     - ``RainmakerError/insufficientStorage`` when the account's quota does not leave room for the file.
     ///     - ``RainmakerError/sourceChanged(_:)`` when the file changes while it is uploaded in chunks.
+    ///     - `CocoaError` with the code `fileReadUnknown` when the file cannot be opened, or when `source` is a pipe, a socket or a device.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `501` when an administrator turned off the folders per conversation, `412` while the conversation's lobby keeps the account out, or `406` for a federated conversation.
     ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the server does not answer with the draft folder.
     ///     - Any other error that might occur during the upload or the sending.

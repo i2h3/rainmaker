@@ -45,7 +45,7 @@ public extension Server {
     ///
     /// This is the incremental counterpart of ``notes()`` for a client keeping its own copy of the notes: the server returns every note it recorded a change for at or after `changedSince` in full, and reduces every note it did not to its identifier alone. Both together are the complete set of notes the account has, which is what makes deletions detectable. See ``NoteChanges`` for how the two halves are meant to be applied.
     ///
-    /// The moment is sent to the server as its `pruneBefore` parameter, converted to whole seconds since the Unix epoch. A moment at or before the epoch, such as `Date.distantPast`, prunes nothing and therefore returns every note in full, which is how a first synchronization starts.
+    /// The moment is sent to the server as its `pruneBefore` parameter, converted to whole seconds since the Unix epoch. A moment up to 86400 seconds after the epoch, such as `Date.distantPast`, prunes nothing and therefore returns every note in full, which is how a first synchronization starts.
     ///
     /// Along with the notes, the result carries what the server says about the response in its headers: ``NoteChanges/lastModified`` is the moment to pass on the next call, and ``NoteChanges/entityTag`` is what ``notes(changedSince:ifChangedFrom:)`` takes to skip the transfer while nothing changed. The whole collection is retrieved in a single response, so the result is always ``NoteChanges/isComplete``. A client which must not hold every changed note at once retrieves them in chunks through ``notes(changedSince:chunkSize:continuingAfter:)`` or ``noteChunks(changedSince:chunkSize:)`` instead.
     ///
@@ -473,7 +473,7 @@ public extension Server {
     ///
     /// The title is never derived from the content, which only an outdated version of the notes API did. To give a note the title the notes app's web interface would derive from its text, pass what ``NoteTitle/derive(fromContent:)`` returns as `title`, and to learn beforehand which title and category the server will settle on, see ``NoteTitle/sanitize(_:)`` and ``NoteCategory/sanitize(_:)``.
     ///
-    /// When `modification` is given, the server stamps it onto the note's file after writing the content, so it becomes ``Note/modification``, which is how a client creating a note it wrote offline keeps the moment it was actually written. Without it, or for a moment at or before the Unix epoch, the note is stamped with the moment the server wrote it.
+    /// When `modification` is given, the server stamps it onto the note's file after writing the content, so it becomes ``Note/modification``, which is how a client creating a note it wrote offline keeps the moment it was actually written. Without it, or for a moment up to 86400 seconds after the Unix epoch, the note is stamped with the moment the server wrote it.
     ///
     /// > Important: Creating a note is not idempotent. Every call which reaches the server creates another note, even with the same title, which the server then numbers as described above. A call whose response was lost, for example because the connection dropped or because the calling task was cancelled after the request had been sent, may therefore have created a note all the same, and simply repeating it may create a duplicate. Before retrying, list the notes, for example through ``notes(changedSince:)``, and look for the note the first attempt may have created.
     ///
@@ -523,7 +523,7 @@ public extension Server {
     /// The server applies the values one after the other, in the order content, modification, title and category, and favorite, each as a write of its own, so a change is not atomic. When a later step fails, for example because the file is locked or because a title cannot be used as a file name, the earlier steps remain applied, and the error does not say which. Retrieve the note through ``note(_:)`` after an error to learn what it is now.
     ///
     /// - A new ``Note/content`` replaces the text of the note.
-    /// - A `modification` is stamped onto the note's file after the content was written, so sending it along with the content keeps the moment the caller wrote the text at, while new content without it is stamped with the moment the server wrote it. A moment at or before the Unix epoch is left out as if it was not given.
+    /// - A `modification` is stamped onto the note's file after the content was written, so sending it along with the content keeps the moment the caller wrote the text at, while new content without it is stamped with the moment the server wrote it. A moment up to 86400 seconds after the Unix epoch is left out as if it was not given.
     /// - A new title renames the note's file and a new category moves it to the matching folder, both sanitized as ``createNote(title:category:content:modification:isFavorite:)`` describes, so a caller has to adopt the ``Note/title``, ``Note/category`` and ``Note/path`` of the result. An empty category moves the note out of every category. The note keeps its ``Note/id`` either way, and on releases of the notes app which keep attachments per note, see ``Notes/storesAttachmentsPerNote``, its `.attachments.<id>` folder moves along. A category folder left empty is removed.
     /// - ``Note/isFavorite`` is not stored in the note's file but with the account's favorites, so changing nothing else needs no permission to write the note and works on a note which ``Note/isReadOnly`` as well. It changes the note's entity tag all the same.
     ///
@@ -1166,7 +1166,7 @@ extension Server {
     ///     - headerFields: Additional header fields to set, such as `If-None-Match`.
     ///
     private func makeNoteChangesRequest(changedSince: Date, excludesContent: Bool, chunkSize: Int? = nil, chunkCursor: String? = nil, headerFields: [String: String] = [:]) throws -> URLRequest {
-        // A moment at or before the Unix epoch has no positive number of seconds to express it, and pruning before it would exclude nothing anyway, so the server is asked not to prune at all.
+        // A moment up to 86400 seconds after the Unix epoch has no number of seconds to send, and hardly any note changed before it, so the server is asked not to prune at all.
         let pruneBefore = changedSince.wholeSecondsSince1970 ?? 0
         var queryItems = [URLQueryItem(name: "pruneBefore", value: String(pruneBefore))]
 

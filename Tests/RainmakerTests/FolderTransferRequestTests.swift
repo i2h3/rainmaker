@@ -479,6 +479,26 @@ import Testing
         #expect(backup.text(at: "/Backup/Notes") == "local")
     }
 
+    @Test("A forced upload keeps every folder on the server when one of the files to take their places cannot be read")
+    func unreadableFileInPlaceOfFolder() async throws {
+        let folder = try makeFolder(["Album": "local", "Notes": "local", "Plan": "local"])
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: folder.appendingPathComponent("Notes").path)
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        let backup = MemoryWebDAV(["/Backup/Album/1.jpg", "/Backup/Notes/a.txt", "/Backup/Plan/b.txt"])
+        let paths = backup.paths
+
+        let error = await #expect(throws: CocoaError.self) {
+            try await makeServer(session: MockRequesting(responder: backup.answer)).upload(folder, to: "/Backup", force: true)
+        }
+
+        #expect(error?.code == .fileReadUnknown)
+        #expect(backup.paths == paths)
+    }
+
     @Test("A symbolic link is uploaded under its own name as the file it leads to, and left out when it leads to no file")
     func symbolicLinks() async throws {
         let folder = try makeFolder(["Plan.txt": "inside"])

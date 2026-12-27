@@ -31,6 +31,7 @@ For further information, see [the documentation which is built from the source c
 - A single file never takes the place of a folder of the same name, also with `force`.
 - A symbolic link stands for what it leads to. An upload of a folder leaves out links to other folders and to nothing, and keeps what the server has in their place. A download follows links in the destination and deletes nothing behind them. A destination which is a link itself stands for the folder it leads to, so with `force`, everything else in there is deleted.
 - A folder with names the local volume takes for the same one, such as `Photo.jpg` and `photo.jpg` on most Macs, is not downloaded.
+- An upload sends only regular files. A pipe, a socket or a device is refused as the source and left out of a folder, and a file which cannot be read ends the upload before the server's version of it changes.
 - An upload which ends with a timeout, a lost connection, a cancellation or a status of 500 or above leaves open what the server holds, because it may still finish the upload: the new file, the old one or one which is cut off. Look at the destination before trying again.
 
 ## Testing

@@ -165,9 +165,9 @@ final class MockRequesting: Requesting, @unchecked Sendable {
     }
 
     func upload(for request: URLRequest, fromFile fileURL: URL, delegate _: (any URLSessionTaskDelegate)?) async throws -> (Data, URLResponse) {
-        // The file is read right away because the caller may remove it as soon as this returns, as ``Server`` does with a staged chunk.
+        // The file is read right away because the caller may remove it as soon as this returns, as ``Server`` does with a staged chunk. Like a `URLSession`, this sends an empty body for a file it cannot open.
         var captured = request
-        captured.httpBody = try Data(contentsOf: fileURL)
+        captured.httpBody = (try? Data(contentsOf: fileURL)) ?? Data()
         capture(captured, uploadingFrom: fileURL)
         return try answer(captured)
     }
