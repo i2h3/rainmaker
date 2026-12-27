@@ -179,24 +179,7 @@ public extension Server {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
 
-        if force == false {
-            try fileManager.assertFileDoesNotExist(at: destination)
-        }
-
-        let stagingLocation = destination.downloadStagingLocation()
-
-        defer {
-            try? fileManager.removeItem(at: stagingLocation)
-        }
-
-        try fileManager.moveItem(at: location, to: stagingLocation)
-        try fileManager.assertNotDirectory(at: destination)
-
-        if fileManager.fileExists(atPath: destination.compatibilityPath(percentEncoded: false)) {
-            _ = try fileManager.replaceItemAt(destination, withItemAt: stagingLocation)
-        } else {
-            try fileManager.moveItem(at: stagingLocation, to: destination)
-        }
+        try fileManager.placeDownload(location, at: destination, force: force)
 
         return response
     }

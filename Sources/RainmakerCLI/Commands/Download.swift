@@ -35,8 +35,14 @@ struct Download: AsyncParsableCommand {
     ///
     /// Refuses a forced download without a destination, because everything in the current directory, such as the home folder, would be deleted in favor of the source.
     ///
+    /// An empty path is what an unset variable of a script leaves. As a destination it counts as none, and as a source it would stand for the whole account.
+    ///
     func validate() throws {
-        if force, destination == nil {
+        if source.isEmpty {
+            throw ValidationError("--source must not be empty. The root folder of the account is \"/\".")
+        }
+
+        if force, destination?.isEmpty != false {
             throw ValidationError("--force requires --destination, because everything else in the destination is deleted when a folder is downloaded.")
         }
     }
@@ -47,11 +53,7 @@ struct Download: AsyncParsableCommand {
         }
 
         let server = Server(address: address, password: authenticatedArguments.passwordValue, user: authenticatedArguments.userValue)
-        // `URL(fileURLWithPath:)` does not expand `~`; do it ourselves so paths like `~/Downloads/Rainmaker`
-        // resolve to the user's home directory instead of a literal `~` folder.
-        let expandedDestination = ((destination ?? ".") as NSString).expandingTildeInPath
-        let destinationURL = URL(fileURLWithPath: expandedDestination, isDirectory: true)
 
-        try await server.download(source, to: destinationURL, force: force)
+        try await server.download(source, to: URL(localArgument: destination ?? FileManager.default.currentDirectoryPath), force: force)
     }
 }

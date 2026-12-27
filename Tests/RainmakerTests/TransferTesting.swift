@@ -55,6 +55,24 @@ extension TransferTesting {
     }
 
     ///
+    /// The modification date of a local file.
+    ///
+    func modification(of file: URL) throws -> Date {
+        try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date ?? .distantPast
+    }
+
+    ///
+    /// Create the path `Link/../Output` in a folder which contains `Elsewhere`.
+    ///
+    /// The link leads to a folder in `Elsewhere`, so the system takes the path for `Elsewhere/Output`, while its text could be taken for `Output` right in the folder.
+    ///
+    func makePathThroughLink(in folder: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Elsewhere/Target"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("Link"), withDestinationURL: folder.appendingPathComponent("Elsewhere/Target"))
+        return URL(fileURLWithPath: folder.path + "/Link/../Output")
+    }
+
+    ///
     /// The method and the path in the account's files of every request which was sent to change something, with every `.` and `..` resolved as the server does it.
     ///
     func changes(in session: MockRequesting) -> [String] {

@@ -6,7 +6,7 @@ import Rainmaker
 import Testing
 
 ///
-/// About what the transfer of a folder replaces, deletes and leaves alone where the recorded fixtures cannot tell, such as when it is cancelled, when names differ only in case, when an item changed its kind or cannot be deleted, when a name starts with a combining mark, and when the folder holds symbolic links.
+/// About what the transfer of a folder replaces, deletes and leaves alone where the recorded fixtures cannot tell, such as when it is cancelled or the server fails, when names differ only in case, when an item changed its kind or cannot be deleted, when a name starts with a combining mark, when the folder holds symbolic links or hidden files, and when a path is written in an unusual way.
 ///
 /// The server is a ``MemoryWebDAV``, so that the tests can check what is left on it. ``FileTransferRequestTests`` does the same for single files.
 ///
@@ -48,6 +48,123 @@ import Testing
 
         #expect(try contents(of: folder) == ["Album", "Album/1.jpg", "Report.txt"])
         #expect(try await eventually { session.suspendedCount == 0 })
+    }
+
+    @Test("A forced download deletes nothing when the server fails to list a folder", arguments: ["/Backup", "/Backup/Album"])
+    func failingListing(path: String) async throws {
+        let folder = try makeFolder(["Album/1.jpg": "local"])
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        // This is how Nextcloud answers in maintenance mode, which begins after the information about the folder.
+        let page = #"<?xml version="1.0" encoding="utf-8"?><d:error xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns"><s:exception>Sabre\DAV\Exception\ServiceUnavailable</s:exception><s:message>System is in maintenance mode.</s:message></d:error>"#
+        let remote = MemoryWebDAV(["/Backup/Album/1.jpg"])
+
+        let session = MockRequesting { request in
+            let isListing = request.value(forHTTPHeaderField: "Depth") == "1" && request.url?.path.hasSuffix(path) == true
+            return isListing ? (Data(page.utf8), 503, nil) : remote.answer(to: request)
+        }
+
+        await #expect(throws: RainmakerError.unexpectedStatus(code: 503)) {
+            try await makeServer(session: session).download("/Backup", to: folder, force: true)
+        }
+
+        #expect(try contents(of: folder) == ["Album", "Album/1.jpg"])
+    }
+
+    @Test("A download reports a file the server fails to send")
+    func failingFileOfDownload() async throws {
+        let folder = try makeFolder()
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        let remote = MemoryWebDAV(["/Backup/a.txt", "/Backup/b.txt"])
+        let session = MockRequesting { $0.httpMethod == "GET" && $0.url?.lastPathComponent == "b.txt" ? (Data(), 503, nil) : remote.answer(to: $0) }
+
+        await #expect(throws: RainmakerError.unexpectedStatus(code: 503)) {
+            try await makeServer(session: session).download("/Backup", to: folder)
+        }
+
+        #expect(try contents(of: folder).contains("b.txt") == false)
+    }
+
+    @Test("A download without force never replaces a file which appears meanwhile")
+    func fileAppearingDuringDownload() async throws {
+        let folder = try makeFolder()
+        let file = folder.appendingPathComponent("Plan.txt")
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        // The file on the server is newer, so that nothing but the missing force protects the local one.
+        let remote = MemoryWebDAV([])
+        remote.write("remote", to: "/Backup/Plan.txt", modification: Date().addingTimeInterval(3600))
+
+        remote.willAnswer = { request in
+            if request.httpMethod == "GET" {
+                try? Data("local".utf8).write(to: file)
+            }
+        }
+
+        await #expect(throws: RainmakerError.fileAlreadyExists(file)) {
+            try await makeServer(session: MockRequesting(responder: remote.answer)).download("/Backup", to: folder)
+        }
+
+        #expect(try text(of: file) == "local")
+    }
+
+    @Test("A downloaded file gets the date it has on the server, so that the next forced upload replaces nothing newer there")
+    func dateOfDownload() async throws {
+        let folder = try makeFolder()
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        let remote = MemoryWebDAV(["/Backup/Plan.txt"])
+        let server = makeServer(session: MockRequesting(responder: remote.answer))
+        try await server.download("/Backup", to: folder)
+        #expect(try modification(of: folder.appendingPathComponent("Plan.txt")) == MemoryWebDAV.modification)
+
+        // Somebody else changed the file before the download, but the change reaches the server only now.
+        remote.write("theirs", to: "/Backup/Plan.txt", modification: Date().addingTimeInterval(-3600))
+        try await server.upload(folder, to: "/Backup", force: true)
+        #expect(remote.text(at: "/Backup/Plan.txt") == "theirs")
+    }
+
+    @Test("A download goes to the parent of the folder a symbolic link leads to when .. follows the link", arguments: [false, true])
+    func parentOfLinkedFolder(force: Bool) async throws {
+        let folder = try makeFolder(["Output/Thesis.txt": "local"])
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        try await makeServer(session: MockRequesting(responder: MemoryWebDAV(["/Backup/New.txt"]).answer)).download("/Backup", to: makePathThroughLink(in: folder), force: force)
+
+        #expect(try contents(of: folder.appendingPathComponent("Elsewhere/Output")) == ["New.txt"])
+        #expect(try contents(of: folder.appendingPathComponent("Output")) == ["Thesis.txt"])
+    }
+
+    @Test("A forced download puts everything in its place, however the source is written", arguments: ["/Backup/2026", "Backup/2026", "./Backup//2026/", "/Photos/../Backup/2026"])
+    func source(_ source: String) async throws {
+        let folder = try makeFolder(["Old.txt": "local", "Same.txt": "local", "Sub/Same.txt": "local"])
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        try await makeServer(session: MockRequesting(responder: MemoryWebDAV(["/Backup/2026/New.txt", "/Backup/2026/Same.txt", "/Backup/2026/Sub/Same.txt"]).answer)).download(source, to: folder, force: true)
+
+        // The local files which are there on both sides are newer.
+        #expect(try contents(of: folder) == ["New.txt", "Same.txt", "Sub", "Sub/Same.txt"])
+        #expect(try text(of: folder.appendingPathComponent("Same.txt")) == "local")
+        #expect(try text(of: folder.appendingPathComponent("Sub/Same.txt")) == "local")
     }
 
     @Test("A forced download replaces items renamed only in the case of their letters")
@@ -97,6 +214,27 @@ import Testing
         }
 
         #expect(try contents(of: folder) == ["Locked.txt", "New.txt"])
+    }
+
+    @Test("A forced download does not mind when somebody else deletes an item before it does")
+    func itemDeletedMeanwhile() async throws {
+        let folder = try makeFolder(["Old.txt": "local"])
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        // The local folder is read before the one on the server is listed.
+        let remote = MemoryWebDAV(["/Backup/New.txt"])
+
+        remote.willAnswer = { request in
+            if request.value(forHTTPHeaderField: "Depth") == "1" {
+                try? FileManager.default.removeItem(at: folder.appendingPathComponent("Old.txt"))
+            }
+        }
+
+        try await makeServer(session: MockRequesting(responder: remote.answer)).download("/Backup", to: folder, force: true)
+        #expect(try contents(of: folder) == ["New.txt"])
     }
 
     @Test("A forced download lets everything else arrive when a locked item is in the way of one of another kind", arguments: [["/Backup/Plan", "/Backup/Zoo.txt"], ["/Backup/Plan/New/b.txt", "/Backup/Zoo.txt"]])
@@ -265,17 +403,59 @@ import Testing
 
     @Test("A forced upload deletes only what is missing locally, however the destination is written", arguments: ["/Backup/2026", "Backup/2026", "./Backup//2026/", "/Photos/../Backup/2026"])
     func destination(_ destination: String) async throws {
-        let folder = try makeFolder(["New.txt": "local"])
+        let folder = try makeFolder(["New.txt": "local", "Same.txt": "local", "Sub/Same.txt": "local"])
+
+        // What is there on both sides is newer on the server.
+        for name in ["Same.txt", "Sub/Same.txt"] {
+            try setModification(of: folder.appendingPathComponent(name), to: 1_000_000_000)
+        }
 
         defer {
             try? FileManager.default.removeItem(at: folder)
         }
 
-        let session = MockRequesting(responder: MemoryWebDAV(["/Backup/2026/Old.txt"]).answer)
+        let backup = MemoryWebDAV(["/Backup/2026/Old.txt", "/Backup/2026/Same.txt", "/Backup/2026/Sub/Same.txt"])
+        let session = MockRequesting(responder: backup.answer)
         try await makeServer(session: session).upload(folder, to: destination, force: true)
 
         // The first request creates the destination as it is written.
         #expect(changes(in: session).dropFirst() == ["PUT /Backup/2026/New.txt", "DELETE /Backup/2026/Old.txt"])
+        #expect(backup.paths == ["/Backup/", "/Backup/2026/", "/Backup/2026/New.txt", "/Backup/2026/Same.txt", "/Backup/2026/Sub/", "/Backup/2026/Sub/Same.txt"])
+    }
+
+    @Test("A forced upload keeps hidden files and the content of packages which are there on both sides")
+    func hiddenFiles() async throws {
+        let names = [".hidden", ".Folder/a.txt", "Text.rtfd/TXT.rtf"]
+        let folder = try makeFolder(Dictionary(uniqueKeysWithValues: names.map { ($0, "local") }))
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        let backup = MemoryWebDAV(names.map { "/Backup/\($0)" })
+        let paths = backup.paths
+        try await makeServer(session: MockRequesting(responder: backup.answer)).upload(folder, to: "/Backup", force: true)
+
+        #expect(backup.paths == paths)
+    }
+
+    @Test("A forced upload reports a file the server refuses, and then deletes nothing")
+    func failingFileOfUpload() async throws {
+        let folder = try makeFolder(["Plan.txt": "local"])
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        // The file may have been renamed, so that the server holds its content only under the old name.
+        let backup = MemoryWebDAV(["/Backup/Old.txt"])
+        let session = MockRequesting { $0.httpMethod == "PUT" ? (Data(), 507, nil) : backup.answer(to: $0) }
+
+        await #expect(throws: RainmakerError.unexpectedStatus(code: 507)) {
+            try await makeServer(session: session).upload(folder, to: "/Backup", force: true)
+        }
+
+        #expect(backup.paths == ["/Backup/", "/Backup/Old.txt"])
     }
 
     @Test("A forced upload replaces a folder which became a file, and a file which became a folder")
@@ -323,6 +503,27 @@ import Testing
         #expect(backup.text(at: "/Backup/Link.txt") == "outside")
         #expect(backup.text(at: "/Backup/Plan.txt") == "inside")
         #expect(session.requests.first { $0.httpMethod == "PUT" && $0.url?.lastPathComponent == "Link.txt" }?.value(forHTTPHeaderField: "X-OC-Mtime") == "1000000000")
+    }
+
+    @Test("A forced upload sends a file which changed behind an older symbolic link")
+    func changedFileBehindLink() async throws {
+        let elsewhere = try makeFolder(["Plan.txt": "local"])
+        let folder = try makeFolder()
+
+        defer {
+            try? FileManager.default.removeItem(at: elsewhere)
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        // The link is older than the file on the server, and the file it leads to is newer.
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("Plan.txt"), withDestinationURL: elsewhere.appendingPathComponent("Plan.txt"))
+        try setModification(of: elsewhere.appendingPathComponent("Plan.txt"), to: Date().timeIntervalSince1970 + 7200)
+
+        let backup = MemoryWebDAV([])
+        backup.write("remote", to: "/Backup/Plan.txt", modification: Date().addingTimeInterval(3600))
+        try await makeServer(session: MockRequesting(responder: backup.answer)).upload(folder, to: "/Backup", force: true)
+
+        #expect(backup.text(at: "/Backup/Plan.txt") == "local")
     }
 
     @Test("A forced upload keeps what the server holds in the place of a symbolic link it leaves out")

@@ -55,8 +55,14 @@ struct Upload: AsyncParsableCommand {
     ///
     /// Refuses a forced upload without a destination, because the content of the whole account would be deleted in favor of the source.
     ///
+    /// An empty path is what an unset variable of a script leaves. As a destination it counts as none, and as a source it would stand for the current directory.
+    ///
     func validate() throws {
-        if force, destination == nil {
+        if source.isEmpty {
+            throw ValidationError("--source must not be empty. The current directory is \".\".")
+        }
+
+        if force, destination?.isEmpty != false {
             throw ValidationError("--force requires --destination, because everything else in the destination is deleted when a folder is uploaded.")
         }
     }
@@ -70,11 +76,7 @@ struct Upload: AsyncParsableCommand {
         }
 
         let server = Server(address: address, password: authenticatedArguments.passwordValue, user: authenticatedArguments.userValue)
-        // `URL(fileURLWithPath:)` does not expand `~`; do it ourselves so paths like `~/Documents/Notes.md`
-        // resolve to the user's home directory instead of a literal `~` folder.
-        let expandedSource = (source as NSString).expandingTildeInPath
-        let sourceURL = URL(fileURLWithPath: expandedSource)
 
-        try await server.upload(sourceURL, to: destination ?? "/", force: force, chunkSize: chunkSize)
+        try await server.upload(URL(localArgument: source), to: destination ?? "/", force: force, chunkSize: chunkSize)
     }
 }

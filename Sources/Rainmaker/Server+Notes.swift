@@ -688,29 +688,7 @@ public extension Server {
 
         let response = try validateAttachmentRetrieval(urlResponse)
 
-        // A file may have appeared at the destination while the download was in progress.
-        if force == false {
-            try fileManager.assertFileDoesNotExist(at: destination)
-        }
-
-        // The payload is staged next to its destination so that putting it in place stays within one volume, see ``URL/downloadStagingLocation()``.
-        let stagingLocation = destination.downloadStagingLocation()
-
-        defer {
-            try? fileManager.removeItem(at: stagingLocation)
-        }
-
-        try fileManager.moveItem(at: location, to: stagingLocation)
-
-        // A directory may have appeared at the destination while the download was in progress, which replacing would delete together with everything in it.
-        try fileManager.assertNotDirectory(at: destination)
-
-        if fileManager.fileExists(atPath: destination.compatibilityPath(percentEncoded: false)) {
-            // Replacing keeps the existing file intact until the new one is completely in place, unlike deleting it first.
-            _ = try fileManager.replaceItemAt(destination, withItemAt: stagingLocation)
-        } else {
-            try fileManager.moveItem(at: stagingLocation, to: destination)
-        }
+        try fileManager.placeDownload(location, at: destination, force: force)
 
         return NoteAttachmentFile(location: destination, contentType: attachmentContentType(of: response))
     }
