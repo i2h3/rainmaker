@@ -324,24 +324,57 @@ import Testing
         #expect(changes(in: session) == (isSent ? ["PUT /Plan.txt"] : []))
     }
 
-    @Test("A forced upload of a file which cannot be read changes nothing, whether it fits into one request or not", arguments: [5, Server.minimumChunkSize + 1])
-    func unreadableFile(size: Int) async throws {
-        let folder = try makeFolder(["Plan.txt": String(repeating: "a", count: size)])
-        let file = folder.appendingPathComponent("Plan.txt")
-        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+    @Test("A forced upload of a file which cannot be read, or not any more after the lookup, changes nothing, whether it fits into one request or not", arguments: [5, Server.minimumChunkSize + 1], [false, true])
+    func unreadableFile(size: Int, disappears: Bool) async throws {
+        let folder = try makeFolder(["Draft.txt": String(repeating: "a", count: size)])
+        let file = folder.appendingPathComponent("Draft.txt")
+        let link = folder.appendingPathComponent("Plan.txt")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        try FileManager.default.setAttributes([.posixPermissions: disappears ? 0o600 : 0], ofItemAtPath: file.path)
 
         defer {
             try? FileManager.default.removeItem(at: folder)
         }
 
-        let session = MockRequesting(responder: MemoryWebDAV(["/Plan.txt"]).answer)
+        let remote = MemoryWebDAV(["/Plan.txt"])
+
+        remote.willAnswer = { _ in
+            if disappears {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+
+        let session = MockRequesting(responder: remote.answer)
 
         let error = await #expect(throws: CocoaError.self) {
-            try await makeServer(session: session).upload(file, to: "/", force: true, chunkSize: Server.minimumChunkSize)
+            try await makeServer(session: session).upload(link, to: "/", force: true, chunkSize: Server.minimumChunkSize)
+        }
+
+        // The error names the file as the caller does, not the one the link leads to.
+        #expect(error?.code == .fileReadUnknown)
+        #expect(error?.filePath == link.path)
+        #expect(changes(in: session).isEmpty)
+    }
+
+    @Test("An upload refuses a device and names it as the caller does", arguments: ["/dev/null", "Link"])
+    func device(path: String) async throws {
+        let folder = try makeFolder()
+        try FileManager.default.createSymbolicLink(atPath: folder.path + "/Link", withDestinationPath: "/dev/null")
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        let source = path == "Link" ? folder.appendingPathComponent(path) : URL(fileURLWithPath: path)
+        let session = MockRequesting(responder: MemoryWebDAV(["/null", "/Link"]).answer)
+
+        let error = await #expect(throws: CocoaError.self) {
+            try await makeServer(session: session).upload(source, to: "/", force: true)
         }
 
         #expect(error?.code == .fileReadUnknown)
-        #expect(changes(in: session).isEmpty)
+        #expect(error?.filePath == source.path)
+        #expect(session.requests.isEmpty)
     }
 
     @Test("An upload refuses a pipe at once, rather than waiting for its content or sending none")

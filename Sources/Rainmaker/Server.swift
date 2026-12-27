@@ -551,7 +551,7 @@ public final class Server: Sendable {
             }
         }
 
-        try checkReadability(of: source)
+        try checkReadability(at: sourcePath)
 
         // A file larger than a chunk is not sent in one request but staged in chunks the server assembles, which keeps it within the request size and time limits of the server and any reverse proxy in front of it.
         let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
@@ -600,15 +600,13 @@ public final class Server: Sendable {
     /// Make sure that a local file can be read, before anything on the server is changed for it.
     ///
     /// `URLSession` does not report a file it cannot open but sends an empty body, which leaves an empty file on the server, also in place of a good one.
-    /// ``uploadFile(_:to:force:chunkSize:)`` therefore calls this before it sends a file, and ``uploadDirectory(_:to:force:chunkSize:)`` before it deletes a remote folder a file takes the place of.
+    /// ``uploadFile(_:to:force:chunkSize:)`` therefore calls this before it sends a file, and ``uploadDirectory(_:to:force:chunkSize:)`` before it deletes a remote item to put files in its place.
     ///
     /// shortcut: a file which disappears between this and the moment the session opens it still arrives empty, send it from a copy if that ever happens.
     ///
     /// - Throws: A `CocoaError` with the code `fileReadUnknown` when the file cannot be opened.
     ///
-    private func checkReadability(of file: URL) throws {
-        let path = file.compatibilityPath(percentEncoded: false)
-
+    private func checkReadability(at path: String) throws {
         guard let handle = FileHandle(forReadingAtPath: path) else {
             throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: path])
         }
@@ -686,14 +684,18 @@ public final class Server: Sendable {
 
         // Delete remote items which are of another kind locally. This comes first, because neither can a file take the place of a folder, nor a folder the one of a file.
         if force {
-            // All of the files are checked before the first folder goes, because the server would hold neither of the two when the upload ends in between.
-            for item in remoteItems where item.isDirectory {
-                if let file = localFiles[names(of: item, below: destination)] {
-                    try checkReadability(of: file)
+            let replacedItems = remoteItems.filter { ($0.isDirectory ? localFiles : localDirectories)[names(of: $0, below: destination)] != nil }
+
+            // All of the files which take their places are checked before the first of them goes, because the server would hold neither of the two when the upload ends in between.
+            for item in replacedItems {
+                let itemNames = names(of: item, below: destination)
+
+                for (names, file) in localFiles where names.starts(with: itemNames) {
+                    try checkReadability(at: file.compatibilityPath(percentEncoded: false))
                 }
             }
 
-            for item in remoteItems where (item.isDirectory ? localFiles : localDirectories)[names(of: item, below: destination)] != nil {
+            for item in replacedItems {
                 try await delete(item.path)
             }
         }
@@ -774,7 +776,8 @@ public final class Server: Sendable {
     ///
     /// The file is checked for changes once every chunk has been read, because a file which changed underneath the transfer would be assembled from chunks of two different versions. Such a transfer is abandoned with ``RainmakerError/sourceChanged(_:)`` rather than finalized.
     ///
-    /// The outcome is open when the final move is not answered, be it because of a timeout, a lost connection or a cancellation, or when it is answered with a status of 500 or above, which a reverse proxy sends as well when it does not want to wait any longer. The server may still be reading the chunks then, and would put a file in place which is cut off if they were removed, so ``finishUploadTransfer(_:destination:force:totalSize:modification:)`` leaves the folder to the server, which removes it once the file is assembled. Until then the destination can be complete, old or cut off, and a new attempt removes the folder after all.
+    /// The outcome is open when the final move is not answered, be it because of a timeout, a lost connection or a cancellation, or when it is answered with a status which does not prove that the server refused it, such as one a reverse proxy sends when it does not want to wait any longer. The server may still be reading the chunks then, and would put a file in place which is cut off if they were removed, so ``finishUploadTransfer(_:destination:force:totalSize:modification:)`` leaves the folder to the server, which removes it once the file is assembled.
+    /// Until then the destination can be complete, old or cut off. Only the size and the date of the uploaded file prove that it has arrived. The old ones, or no file at all, prove nothing, because the server updates them last. A new attempt removes the folder after all, so it should not start before ``assemblyTimeout(forTotalSize:)`` has passed.
     ///
     private func uploadFileChunked(_ source: URL, to remoteFilePath: String, force: Bool, size: Int64, chunkSize: Int64, modification: Date?) async throws {
         let destination = webDAVAddress.appendingCompatibility(path: remoteFilePath)
@@ -937,8 +940,9 @@ public final class Server: Sendable {
             return
         }
 
-        // The server refused to assemble the chunks, so they are of no use any more. A status from 500 on is no proof of that, because a reverse proxy answers with one while the server goes on.
-        if response.statusCode < HTTPStatus.internalServerError.rawValue {
+        // Only these prove that the server refused to assemble the chunks, so that they are of no use any more.
+        // It may still be reading them after any other one: a proxy answers with `408` or `504` when it does not want to wait any longer, and with `423` when it sent the request once more meanwhile, because the file is locked until it is assembled.
+        if [.badRequest, .forbidden, .conflict, .preconditionFailed].contains(response.status) {
             try? await deleteUploadTransfer(transfer)
         }
 
@@ -1189,7 +1193,7 @@ extension Server: Serving {
     /// The local modification date of an uploaded file is preserved on the server via the `X-OC-Mtime` header so that future synchronization runs can detect unchanged files.
     /// The server keeps it in whole seconds, so a remote file counts as unchanged when it is from the same second as the local file and has the same size.
     /// One from the same second with another size is overwritten, because nobody can tell which of the two is newer.
-    /// The header is omitted for a modification date up to 86400 seconds after the Unix epoch, which the server refuses, and for one which cannot be expressed as a whole number of seconds. The server records the upload time instead then.
+    /// The header is omitted for a modification date up to 86400 seconds after the Unix epoch, which the server refuses, and for one which cannot be expressed as a whole number of seconds. The server records the upload time instead then. Its copy counts as newer from then on, so a changed version which keeps such a date, as every file of a Nix store does, is not uploaded any more, also with `force` and without an error.
     ///
     /// A symbolic link is uploaded under its own name as the file it leads to, and one given as the source may also lead to a directory.
     /// In a directory, links to other directories and broken ones are left out, and what the server holds in their place stays there, also with `force`. The same goes for pipes, sockets and devices.
@@ -1200,8 +1204,9 @@ extension Server: Serving {
     /// A file which changes while it is being uploaded is not assembled on the server; the upload fails with ``RainmakerError/sourceChanged(_:)`` instead.
     /// The server answers the last request only once it has assembled the file. The upload allows it five to 30 minutes for that, depending on the size of the file and even when the session allows less for a request, but a reverse proxy in front of the server may end the wait earlier with `504`.
     ///
-    /// > Important: An upload which ends with an error of the session, such as a timeout, a lost connection or a cancellation, or with a status of 500 or above leaves its outcome open, because the server may still finish it. Chunks it may still be assembling are left to it then, and the destination can be complete, old or cut off.
-    /// > Look at the destination with ``info(_:)`` before trying again, because a new attempt removes the chunks of the last one, and with them those of an assembly which may still be running. The server discards chunks which are left behind after one to two days, provided that its background jobs run.
+    /// > Important: An upload which ends with an error of the session, such as a timeout, a lost connection or a cancellation, or with ``RainmakerError/unexpectedStatus(code:)`` can leave its outcome open, because the server may still finish it. Chunks it may still be assembling are left to it then, and the destination can be complete, old or cut off.
+    /// > Only the size and the date of the uploaded file, as ``info(_:)`` returns them, prove that it has arrived. The old ones, or no file at all, prove nothing, because the server updates them last, when it may already have replaced the content.
+    /// > Give the server as long as the upload itself allows it, which is up to 30 minutes, and then upload the file again. A new attempt removes the chunks of the last one, and with them those of an assembly which may still be running. The server discards chunks which are left behind after one to two days, provided that its background jobs run.
     ///
     /// - Parameters:
     ///     - source: The file or root directory in the local file system to upload.
@@ -1219,7 +1224,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/directoryNotEmpty`` when a directory is uploaded into a non-empty remote directory while `force` is `false`.
     ///     - ``RainmakerError/sourceChanged(_:)`` when a file changed while it was being uploaded in chunks.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `507` when the account's quota is exhausted.
-    ///     - `CocoaError` with the code `fileReadUnknown` when a file which has to be sent cannot be opened, or when the source is neither a file nor a directory but a pipe, a socket or a device. The server's version of the file stays as it is.
+    ///     - `CocoaError` with the code `fileReadUnknown`, whose `filePath` names the file, when a file which has to be sent cannot be opened, or when the source is neither a file nor a directory but a pipe, a socket or a device. The server's version of the file stays as it is.
     ///
     public func upload(_ source: URL, to destination: String, force: Bool = false, chunkSize: Int = Server.defaultChunkSize) async throws {
         try requireCredentials()

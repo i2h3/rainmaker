@@ -77,6 +77,15 @@ struct Upload: AsyncParsableCommand {
 
         let server = Server(address: address, password: authenticatedArguments.passwordValue, user: authenticatedArguments.userValue)
 
-        try await server.upload(URL(localArgument: source), to: destination ?? "/", force: force, chunkSize: chunkSize)
+        do {
+            try await server.upload(URL(localArgument: source), to: destination ?? "/", force: force, chunkSize: chunkSize)
+        } catch let error as CocoaError {
+            guard let path = error.filePath else {
+                throw error
+            }
+
+            // The text of the system holds only the last component of the path, which many files of a folder may share.
+            throw CocoaError(error.code, userInfo: [NSLocalizedDescriptionKey: "\(error.localizedDescription) (\(path))"])
+        }
     }
 }

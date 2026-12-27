@@ -42,4 +42,16 @@ import Testing
 
         #expect(Rainmaker.message(for: error).contains("--source must not be empty"))
     }
+
+    @Test("An upload names the whole path of a file it cannot send, because many files of a folder may share a name")
+    func pathOfRefusedFile() async throws {
+        // The device is refused before the first request.
+        let command = try Upload.parse(arguments + ["--source", "/dev/null"])
+
+        let error = try await #require(throws: (any Error).self) {
+            try await command.run()
+        }
+
+        #expect(Rainmaker.message(for: error).contains("/dev/null"))
+    }
 }
