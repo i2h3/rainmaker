@@ -23,6 +23,7 @@ Keep separate cached images for each server, account, conversation token and app
 ``Server/messages(ofConversation:limit:)`` returns the latest messages of a conversation, newest first and at most 200 of them.
 Each is a ``ChatMessage`` with the text and its `{placeholder}` markers, the parameters which resolve them, who sent it, when, the reactions and whether it was deleted.
 That is all a widget rendering the recent history of a conversation needs. The newest of the returned messages is usually the conversation's ``Conversation/lastMessage``.
+The returned messages include system messages, for example when somebody starts a call or reacts to a message. ``ChatMessage/systemMessage`` tells what a system message announces, so a client can leave out the ones it does not want to show.
 
 ### Sending
 

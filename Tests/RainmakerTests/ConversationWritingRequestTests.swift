@@ -444,7 +444,7 @@ import Testing
         #expect(newest.message == "Hello {user}, how are you?")
         #expect(newest.messageParameters["user"]?.name == "admin")
         #expect(newest.messageType == "comment")
-        #expect(newest.systemMessage.isEmpty)
+        #expect(newest.systemMessage == nil)
         #expect(newest.reactions == ["\u{1F44D}": 2])
         #expect(newest.isDeleted == false)
 
