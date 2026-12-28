@@ -14,21 +14,13 @@ on:
       - '**/Documentation.docc/**'
   workflow_dispatch:
 
-# Pinned to macos-26 instead of macos-latest on purpose: the macos-latest
-# label is mid-migration to macOS 26 (rolling out from 2026-06-15), so runs
-# randomly land on either macos-15-arm64 or macos-26-arm64. On the macos-15
-# image, `latest-stable` selects Xcode 26.3 while its bundled simulator
-# runtimes only go up to 26.2, so `OS:latest` destinations (watchOS/visionOS)
-# fail to resolve. macos-26-arm64 ships Xcode 26.5 with matching 26.5 runtimes
-# for every platform, so the destinations below resolve deterministically.
-# Revisit (back to macos-latest) once the migration completes.
 jobs:
   test-macos:
     name: macOS
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
       
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@v1
@@ -43,10 +35,10 @@ jobs:
 
   test-ios:
     name: iOS
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
       
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@v1
@@ -60,24 +52,20 @@ jobs:
       # time. Some ServerEventsTests drive the coordinator's polling and backoff
       # through real Task.sleep timers with tiny intervals; under xcodebuild the
       # suite otherwise runs in parallel, and on a busy CI runner those timers get
-      # starved for tens of seconds, tripping the tests' timeout guard. `swift
-      # test` (the macOS job) already defaults to --no-parallel, which is why only
-      # the simulator jobs were affected. Serial execution costs a second or two
-      # here and removes the flakiness entirely.
+      # starved for tens of seconds, tripping the tests' timeout guard.
       - name: Run tests on iOS Simulator
         run: |
           xcodebuild test \
             -scheme Rainmaker-Package \
-            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-            -parallel-testing-enabled NO \
-            -enableCodeCoverage YES
+            -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+            -parallel-testing-enabled NO
 
   test-tvos:
     name: tvOS
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
       
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@v1
@@ -88,16 +76,15 @@ jobs:
         run: |
           xcodebuild test \
             -scheme Rainmaker-Package \
-            -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' \
-            -parallel-testing-enabled NO \
-            -enableCodeCoverage YES
+            -destination 'platform=tvOS Simulator,name=Apple TV 4K (4th generation)' \
+            -parallel-testing-enabled NO
 
   test-watchos:
     name: watchOS
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
       
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@v1
@@ -108,16 +95,15 @@ jobs:
         run: |
           xcodebuild test \
             -scheme Rainmaker-Package \
-            -destination 'platform=watchOS Simulator,name=Apple Watch Series 11 (46mm)' \
-            -parallel-testing-enabled NO \
-            -enableCodeCoverage YES
+            -destination 'platform=watchOS Simulator,name=Apple Watch Series 12 (46mm)' \
+            -parallel-testing-enabled NO
 
   test-visionos:
     name: visionOS
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
       
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@v1
@@ -132,5 +118,4 @@ jobs:
           xcodebuild test \
             -scheme Rainmaker-Package \
             -destination 'platform=visionOS Simulator,name=Apple Vision Pro' \
-            -parallel-testing-enabled NO \
-            -enableCodeCoverage YES
+            -parallel-testing-enabled NO
