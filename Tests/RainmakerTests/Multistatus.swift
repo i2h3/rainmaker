@@ -42,3 +42,16 @@ func multistatusItem(_ path: String, displayName: String? = nil, size: String = 
     </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
     """
 }
+
+///
+/// Take properties away from an item written by ``multistatusItem(_:displayName:size:modification:entityTag:permissions:properties:)`` and list them with the status `404` instead, as the server does with those it has no value for.
+///
+/// - Parameters:
+///     - item: The XML of the item.
+///     - properties: The names of the properties with their prefix, such as `oc:owner-id`.
+///
+func multistatusItem(_ item: String, lacking properties: [String]) -> String {
+    let rest = properties.reduce(item) { $0.replacingOccurrences(of: "<\($1)>[^<]*</\($1)>", with: "", options: .regularExpression) }
+    let names = properties.map { "<\($0)/>" }.joined()
+    return rest.replacingOccurrences(of: "</d:response>", with: "<d:propstat><d:prop>\(names)</d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>")
+}
