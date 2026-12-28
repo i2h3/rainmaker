@@ -55,6 +55,16 @@ import Testing
         #expect(chunkedUpload.maxSize == 104_857_600)
         #expect(chunkedUpload.maxParallelCount == 5)
 
+        // So are the rules for names. Nextcloud 35 also lists the line break, which is forbidden as a control character everywhere.
+        let naming = try #require(try capabilities.get(FileNaming.self))
+        #expect(naming.forbiddenNames == [".htaccess"])
+        #expect(naming.forbiddenBasenames == [])
+        #expect(naming.forbiddenCharacters == (capabilities.version.major >= 35 ? ["\\", "/", "\n"] : ["\\", "/"]))
+        #expect(naming.forbiddenExtensions == [".filepart", ".part"])
+        #expect(naming.isWindowsCompatible == (capabilities.version.major >= 32 ? false : nil))
+        #expect(naming.violation(for: "Readme.md") == nil)
+        #expect(naming.violation(for: ".htaccess") == .forbiddenName(".htaccess"))
+
         let notifications = try #require(try capabilities.get(Notifications.self))
         #expect(notifications.ocsEndpoints?.contains("list") == true)
         #expect(notifications.push?.contains("devices") == true)
@@ -105,6 +115,7 @@ import Testing
         #expect(capabilities.contains(Files.self) == (capabilities.version.major >= 35))
         #expect(try capabilities.get(Trashing.self)?.undelete == nil)
         #expect(try capabilities.get(ChunkedUpload.self)?.isSupported == nil)
+        #expect(try capabilities.get(FileNaming.self)?.forbiddenNames == (capabilities.version.major >= 35 ? [".htaccess"] : nil))
         #expect(try capabilities.get(Notifications.self) == nil)
         #expect(capabilities.contains(Notifications.self) == false)
         #expect(try capabilities.get(Activity.self) == nil)

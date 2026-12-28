@@ -36,6 +36,7 @@
             "CurrentUserTests",
             "DeleteTests",
             "DownloadTests",
+            "FileNameRejectionTests",
             "InfoTests",
             "ListingTests",
             "LoginTests",

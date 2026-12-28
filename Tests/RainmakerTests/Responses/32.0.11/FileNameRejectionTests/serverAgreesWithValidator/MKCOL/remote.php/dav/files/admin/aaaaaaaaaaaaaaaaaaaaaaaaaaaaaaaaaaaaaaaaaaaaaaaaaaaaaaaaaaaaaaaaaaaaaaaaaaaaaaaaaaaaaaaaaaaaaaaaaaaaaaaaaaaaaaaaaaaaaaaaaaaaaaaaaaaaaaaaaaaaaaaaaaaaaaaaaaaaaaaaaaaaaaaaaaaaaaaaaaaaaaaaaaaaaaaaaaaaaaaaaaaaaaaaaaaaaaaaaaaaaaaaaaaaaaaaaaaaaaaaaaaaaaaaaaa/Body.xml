@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<d:error xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns" xmlns:o="http://owncloud.org/ns">
+  <s:exception>OCA\DAV\Connector\Sabre\Exception\InvalidPath</s:exception>
+  <s:message>Filename is too long</s:message>
+  <o:retry xmlns:o="o:">false</o:retry>
+  <o:reason xmlns:o="o:">Filename is too long</o:reason>
+</d:error>
