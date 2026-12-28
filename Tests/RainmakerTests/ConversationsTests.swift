@@ -87,7 +87,7 @@ import Testing
 
         #expect(systemMessage.actorType == "guests")
         #expect(systemMessage.messageType == "system")
-        #expect(systemMessage.systemMessage == "conversation_created")
+        #expect(systemMessage.systemMessage == .conversationCreated)
         #expect(systemMessage.messageParameters["actor"]?.name == "System")
 
         // The changelog conversation carries a bot message with an empty parameter set, which the server sends as an empty JSON array rather than an empty object: the shape a plain message has, decoded here as an empty dictionary.

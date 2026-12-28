@@ -264,7 +264,7 @@ import Testing
         #expect(lastMessage.message == "System created the conversation")
         #expect(lastMessage.messageParameters["actor"]?.name == "System")
         #expect(lastMessage.messageType == "system")
-        #expect(lastMessage.systemMessage == "conversation_created")
+        #expect(lastMessage.systemMessage == .conversationCreated)
         #expect(lastMessage.reactions == [:])
         #expect(lastMessage.isDeleted == false)
 
@@ -282,7 +282,7 @@ import Testing
         #expect(lastMessage.message == "Hello {user}, how are you?")
         #expect(lastMessage.messageParameters["user"]?.name == "admin")
         #expect(lastMessage.messageType == "comment")
-        #expect(lastMessage.systemMessage.isEmpty)
+        #expect(lastMessage.systemMessage == nil)
         #expect(lastMessage.reactions == ["\u{1F44D}": 2])
         #expect(lastMessage.timestamp == Date(timeIntervalSince1970: 1_700_000_000))
         #expect(lastMessage.description == "Hello {user}, how are you?")

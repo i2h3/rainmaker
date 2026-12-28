@@ -72,9 +72,11 @@ public struct ChatMessage: Model, Hashable, Identifiable, CustomStringConvertibl
     public let messageType: String
 
     ///
-    /// What a system message announces, e.g. `"conversation_created"`, which is empty for a plain message.
+    /// What a system message announces, e.g. ``SystemMessage/conversationCreated``, which is `nil` for every other message.
     ///
-    public let systemMessage: String
+    /// This corresponds to the server's `systemMessage` field, which the server sends as an empty string for every other message.
+    ///
+    public let systemMessage: SystemMessage?
 
     ///
     /// The reactions to the message, keyed by emoji with the number of participants who reacted as the value, which is empty when nobody reacted.
@@ -124,11 +126,11 @@ public struct ChatMessage: Model, Hashable, Identifiable, CustomStringConvertibl
     ///     - timestamp: The moment it was sent, see ``timestamp``.
     ///     - message: The text with its placeholder markers, see ``message``.
     ///     - messageType: The kind of message, see ``messageType``. Defaults to `"comment"`.
-    ///     - systemMessage: What a system message announces, see ``systemMessage``. Defaults to an empty string.
+    ///     - systemMessage: What a system message announces, see ``systemMessage``. Defaults to `nil`.
     ///     - messageParameters: The parameters resolving the markers, see ``messageParameters``. Defaults to none.
     ///     - reactions: The reactions to the message, see ``reactions``. Defaults to an empty dictionary, which is what a local server sends when nobody reacted; pass `nil` for the ``Conversation/lastMessage`` of a federated conversation.
     ///
-    public init(id: Int?, actorType: String, actorId: String, actorDisplayName: String, timestamp: Date, message: String, messageType: String = "comment", systemMessage: String = "", messageParameters: [String: Parameter] = [:], reactions: [String: Int]? = [:]) {
+    public init(id: Int?, actorType: String, actorId: String, actorDisplayName: String, timestamp: Date, message: String, messageType: String = "comment", systemMessage: SystemMessage? = nil, messageParameters: [String: Parameter] = [:], reactions: [String: Int]? = [:]) {
         self.id = id
         self.actorType = actorType
         self.actorId = actorId
@@ -164,7 +166,7 @@ public struct ChatMessage: Model, Hashable, Identifiable, CustomStringConvertibl
     ///
     /// Decode a message from the server's payload.
     ///
-    /// Every modeled field but ``id`` and ``reactions`` is required: the listing endpoint sends all of them for every message. The ``Conversation/lastMessage`` of a federated conversation is taken from the server's cached copy of the remote message, which carries neither ``id`` nor ``reactions``, so both fall back to `nil`. Whatever else the payload carries is ignored, which is what lets one client read the conversations of servers running different releases of the Talk app.
+    /// Every modeled field but ``id``, ``messageParameters``, ``reactions`` and ``systemMessage`` is required: the listing endpoint sends all of them for every message. The ``Conversation/lastMessage`` of a federated conversation is taken from the server's cached copy of the remote message, which carries neither ``id`` nor ``reactions``, so both fall back to `nil`. So does ``systemMessage``, because the encoded form of a message which is not a system message leaves it out, while ``messageParameters`` falls back to an empty dictionary. Whatever else the payload carries is ignored, which is what lets one client read the conversations of servers running different releases of the Talk app.
     ///
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -175,7 +177,10 @@ public struct ChatMessage: Model, Hashable, Identifiable, CustomStringConvertibl
         actorDisplayName = try container.decode(String.self, forKey: .actorDisplayName)
         message = try container.decode(String.self, forKey: .message)
         messageType = try container.decode(String.self, forKey: .messageType)
-        systemMessage = try container.decode(String.self, forKey: .systemMessage)
+
+        // Talk sends an empty string for a message which is not a system message.
+        let announcement = try container.decodeIfPresent(SystemMessage.self, forKey: .systemMessage)
+        systemMessage = announcement == .custom("") ? nil : announcement
 
         // When nobody reacted, a server forwarding the messages of a conversation hosted on another one sends an empty JSON array rather than an empty object, which a dictionary does not decode from, so that shape becomes an empty dictionary.
         let hasEmptyReactions = (try? container.decode([Int].self, forKey: .reactions))?.isEmpty == true
