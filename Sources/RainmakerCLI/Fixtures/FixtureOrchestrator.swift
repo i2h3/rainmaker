@@ -45,6 +45,7 @@
             "NoteMutationTests",
             "NotesTests",
             "UploadTests",
+            "UserIdTests",
         ]
 
         ///

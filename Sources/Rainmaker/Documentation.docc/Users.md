@@ -6,7 +6,7 @@ Look up the account you are logged in as, search other users and retrieve the pi
 
 The identifier of an account is not necessarily the name it logs in with, because a server can accept an email address or a login attribute of an LDAP directory as the login name, which is what ``Server/user`` and ``LoginResult/name`` hold.
 ``User/id`` is the identifier the server keys the account by, and it is what ``Server/userAvatar(_:size:darkTheme:)`` and ``Server/createConversation(with:)`` expect.
-The WebDAV paths of this library are still built from ``Server/user``, so they only work for accounts whose login name is their identifier.
+A ``Server`` finds the files of an account by that identifier as well, so ask ``Server/currentUser()`` for it once after the login and pass it as ``Server/userId`` from then on. Without it, many servers do not find the files of an account whose login name is another one.
 
 ``Server/searchUsers(_:)`` finds other users by name or identifier, for example to pick the person to start a Talk conversation with, as far as the sharing settings of the server let the account see them.
 

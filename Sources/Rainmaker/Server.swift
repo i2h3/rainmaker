@@ -76,7 +76,7 @@ public final class Server: Sendable {
     ///
     /// The decoder every JSON response body is read with, shared across calls rather than created per endpoint.
     ///
-    /// It is configured once in ``init(address:password:user:session:webSocket:userAgent:)`` and never changed afterwards, which is what keeps it safe to share across concurrent calls.
+    /// It is configured once in ``init(address:password:user:userId:session:webSocket:userAgent:)`` and never changed afterwards, which is what keeps it safe to share across concurrent calls.
     /// Its counterpart for request bodies is ``jsonEncoder``.
     ///
     let jsonDecoder: JSONDecoder
@@ -84,7 +84,7 @@ public final class Server: Sendable {
     ///
     /// The encoder every JSON request body is written with, the counterpart of ``jsonDecoder`` for what is sent rather than what is received.
     ///
-    /// It is configured once in ``init(address:password:user:session:webSocket:userAgent:)`` and never changed afterwards, for the same reason as ``jsonDecoder``.
+    /// It is configured once in ``init(address:password:user:userId:session:webSocket:userAgent:)`` and never changed afterwards, for the same reason as ``jsonDecoder``.
     /// The notes app is the first API this library sends JSON to, and the request bodies for it encode their dates themselves in the form that app expects, so the date strategy set here only keeps both directions consistent for whatever does not.
     ///
     let jsonEncoder: JSONEncoder
@@ -111,10 +111,17 @@ public final class Server: Sendable {
     ///
     /// The Nextcloud login name used to identify as, together with ``password``.
     ///
-    /// This is also what the WebDAV paths of this library are built from, which only works for accounts whose login name is their identifier.
-    /// A server can accept an email address or a login attribute of an LDAP directory as the login name instead, and ``currentUser()`` returns the identifier the server actually keys the account by.
+    /// A server can accept an email address or a login attribute of an LDAP directory as the login name, which then differs from the identifier of the account in ``userId``.
     ///
     public let user: String?
+
+    ///
+    /// The identifier the server keys the account by, as ``currentUser()`` returns it in ``User/id``.
+    ///
+    /// The WebDAV addresses of the account, such as ``webDAVAddress``, are built from it.
+    /// When it is `nil`, ``user`` takes its place in them, which is only reliable for accounts whose login name is their identifier.
+    ///
+    public let userId: String?
 
     ///
     /// The user agent to report as in HTTP request headers.
@@ -122,14 +129,14 @@ public final class Server: Sendable {
     public let userAgent: String
 
     ///
-    /// The path prefix appended to the base address before the actual remote subject path on every WebDAV request, including the user's name.
+    /// The path prefix appended to the base address before the actual remote subject path on every WebDAV request, including the identifier of the account.
     ///
-    /// Looks like `"/remote.php/dav/files/<user>"`.
+    /// Looks like `"/remote.php/dav/files/<userId>"`.
     ///
     let webDAVPathPrefix: String
 
     ///
-    /// WebDAV root address for the account on the server.
+    /// WebDAV root address for the account on the server, which names the account by ``userId``.
     ///
     public let webDAVAddress: URL
 
@@ -148,9 +155,9 @@ public final class Server: Sendable {
     public let appsAddress: URL
 
     ///
-    /// The path prefix appended to the base address before the actual remote subject path on every trash bin WebDAV request, including the user's name.
+    /// The path prefix appended to the base address before the actual remote subject path on every trash bin WebDAV request, including the identifier of the account.
     ///
-    /// Looks like `"/remote.php/dav/trashbin/<user>/trash"`.
+    /// Looks like `"/remote.php/dav/trashbin/<userId>/trash"`.
     ///
     let trashbinPathPrefix: String
 
@@ -162,14 +169,14 @@ public final class Server: Sendable {
     ///
     /// WebDAV address of the user's restore collection, used as the destination when restoring a trashed item.
     ///
-    /// Looks like `"/remote.php/dav/trashbin/<user>/restore"`.
+    /// Looks like `"/remote.php/dav/trashbin/<userId>/restore"`.
     ///
     public let trashbinRestoreAddress: URL
 
     ///
     /// WebDAV address of the user's upload collection, below which ``upload(_:to:force:chunkSize:)`` stages the chunks of a large file until the server assembles them.
     ///
-    /// Looks like `"/remote.php/dav/uploads/<user>"`.
+    /// Looks like `"/remote.php/dav/uploads/<userId>"`.
     ///
     public let uploadsAddress: URL
 
@@ -1128,12 +1135,13 @@ public final class Server: Sendable {
     /// - Parameters:
     ///     - address: The address of the Nextcloud server, including the path of one which is installed in a subfolder, e.g. `https://example.com/nextcloud`.
     ///     - password: In most cases, this is the app password and not the account password.
-    ///     - user: The Nextcloud login name used to identify as, which can differ from the identifier of the account, see ``currentUser()``.
+    ///     - user: The Nextcloud login name used to identify as.
+    ///     - userId: The identifier of the account, which ``currentUser()`` returns. Pass it when the login name can be another one, such as an email address, because many servers find neither the files nor the trash bin of the account otherwise. Defaults to `nil`, which stands for `user`.
     ///     - session: A ``Requesting`` object (e.g. a `URLSession`) to use for network requests. Defaults to a new ephemeral `URLSession`. Let running calls end before you invalidate it, because one which fails can still send a request, such as that which removes the chunks of an upload, and an invalidated `URLSession` terminates the app then.
     ///     - webSocket: A ``WebSocketConnecting`` object (e.g. a `URLSession`) to open the `notify_push` WebSocket with, used by ``events(_:)`` with the ``ServerEventTransport/automatic`` transport on every platform but watchOS. It is a separate parameter from `session` only because a `URLSession` typed as `any Requesting` does not expose its WebSocket features. Defaults to a new ephemeral `URLSession`, matching `session`, since notify_push authenticates over the socket itself and needs no persistent cookie, credential, or cache storage.
     ///     - userAgent: The user agent to report as in HTTP request headers.
     ///
-    public init(address: URL, password: String? = nil, user: String? = nil, session: any Requesting = URLSession(configuration: .ephemeral), webSocket: any WebSocketConnecting = URLSession(configuration: .ephemeral), userAgent: String = "Rainmaker") {
+    public init(address: URL, password: String? = nil, user: String? = nil, userId: String? = nil, session: any Requesting = URLSession(configuration: .ephemeral), webSocket: any WebSocketConnecting = URLSession(configuration: .ephemeral), userAgent: String = "Rainmaker") {
         self.address = address
         jsonDecoder = JSONDecoder()
 
@@ -1148,15 +1156,18 @@ public final class Server: Sendable {
         self.session = session
         self.webSocket = webSocket
         self.user = user
+        self.userId = userId
         self.userAgent = userAgent
         OCSAddress = address.appendingCompatibility(path: "/ocs/v2.php/", directoryHint: .isDirectory)
         appsAddress = address.appendingCompatibility(path: "/index.php/apps/", directoryHint: .isDirectory)
-        webDAVAddress = address.appendingCompatibility(path: "/remote.php/dav/files/\(user ?? "")", directoryHint: .isDirectory)
-        webDAVPathPrefix = "/remote.php/dav/files/\(user ?? "")"
-        trashbinAddress = address.appendingCompatibility(path: "/remote.php/dav/trashbin/\(user ?? "")/trash", directoryHint: .isDirectory)
-        trashbinPathPrefix = "/remote.php/dav/trashbin/\(user ?? "")/trash"
-        trashbinRestoreAddress = address.appendingCompatibility(path: "/remote.php/dav/trashbin/\(user ?? "")/restore", directoryHint: .isDirectory)
-        uploadsAddress = address.appendingCompatibility(path: "/remote.php/dav/uploads/\(user ?? "")", directoryHint: .isDirectory)
+
+        let account = userId ?? user ?? ""
+        webDAVAddress = address.appendingCompatibility(path: "/remote.php/dav/files/\(account)", directoryHint: .isDirectory)
+        webDAVPathPrefix = "/remote.php/dav/files/\(account)"
+        trashbinAddress = address.appendingCompatibility(path: "/remote.php/dav/trashbin/\(account)/trash", directoryHint: .isDirectory)
+        trashbinPathPrefix = "/remote.php/dav/trashbin/\(account)/trash"
+        trashbinRestoreAddress = address.appendingCompatibility(path: "/remote.php/dav/trashbin/\(account)/restore", directoryHint: .isDirectory)
+        uploadsAddress = address.appendingCompatibility(path: "/remote.php/dav/uploads/\(account)", directoryHint: .isDirectory)
     }
 }
 
@@ -1901,8 +1912,7 @@ extension Server: Serving {
     /// Fetch the identifier and the display name of the account this ``Server`` authenticates as.
     ///
     /// The identifier of an account is not necessarily the name it logs in with: a server can accept an email address or a login attribute of an LDAP directory as the login name, which is what ``user`` and ``LoginResult/name`` then hold, while the server keys the account by an identifier of its own.
-    /// That identifier is what ``User/id`` carries here, and it is what the server expects wherever it names an account, so pass it rather than the login name to ``userAvatar(_:size:darkTheme:)``.
-    /// The WebDAV paths of this library are still built from ``user`` and therefore only work for accounts whose login name is their identifier, which this method does not change.
+    /// That identifier is what ``User/id`` carries here, and it is what the server expects wherever it names an account, so pass it rather than the login name to ``userAvatar(_:size:darkTheme:)``, and as ``userId`` to every ``Server`` created for the account, which finds its files by it.
     ///
     /// This is a single request without any state, so it can be called on its own, for example once after a login flow completed, and cancelling the calling task cancels it.
     ///
@@ -2787,7 +2797,7 @@ extension Server: Serving {
     ///
     /// Set up a URL request specifically for WebDAV interaction.
     ///
-    /// The given `path` is resolved relative to the account's WebDAV files root (see ``Server/webDAVAddress``, e.g. `"/remote.php/dav/files/<user>"`).
+    /// The given `path` is resolved relative to the account's WebDAV files root (see ``Server/webDAVAddress``, e.g. `"/remote.php/dav/files/<userId>"`).
     ///
     /// Unlike ``makeOCSRequest(for:method:queryItems:)``, credentials are required for this call.
     ///

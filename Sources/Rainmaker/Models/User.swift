@@ -11,7 +11,7 @@ public struct User: Model, Hashable, Identifiable {
     /// The user account identifier unique on the server.
     ///
     /// It is not necessarily the name the account logs in with, which ``Server/user`` and ``LoginResult/name`` hold, because a server can accept an email address or a login attribute of an LDAP directory as the login name.
-    /// This identifier is what ``Server/userAvatar(_:size:darkTheme:)`` and ``Server/createConversation(with:)`` expect.
+    /// This identifier is what ``Server/userAvatar(_:size:darkTheme:)`` and ``Server/createConversation(with:)`` expect, and for the own account what a ``Server`` takes as ``Server/userId``.
     ///
     public let id: String
 
