@@ -108,7 +108,7 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
     public let modification: Date
 
     ///
-    /// The name the server displays for the item, which for the root directory is the identifier of the account.
+    /// The name the server displays for the item, which for the root directory is the identifier of the account, or the end of its path when the server does not send any.
     ///
     /// Take the last component of ``path`` for the name of a local file instead, because nothing keeps a server from sending a name here which leads out of a directory.
     ///
@@ -120,9 +120,9 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
     public let quota: Quota?
 
     ///
-    /// The owner of this item.
+    /// The owner of this item, or `nil` when the server does not name any.
     ///
-    public let owner: User
+    public let owner: User?
 
     ///
     /// The remote path of the item relative to the user's root directory, with a leading slash, e.g. `"/Documents/Example.md"`, and for a directory with a trailing one as well, e.g. `"/Documents/"`.
@@ -131,6 +131,8 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
 
     ///
     /// What the account may do with the item, and whether the item is shared with the account or mounted.
+    ///
+    /// This is empty when the server grants nothing, and leaves out what this library does not know.
     ///
     public let permissions: Set<Permission>
 
@@ -219,7 +221,7 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
             try container.encode(quota, forKey: .quota)
         }
 
-        try container.encode(owner, forKey: .owner)
+        try container.encodeIfPresent(owner, forKey: .owner)
         try container.encode(path, forKey: .path)
 
         let joinedPermissions = permissions.map(\.description).sorted()

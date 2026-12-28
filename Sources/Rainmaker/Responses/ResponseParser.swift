@@ -2,11 +2,17 @@
 // SPDX-License-Identifier: MIT
 
 import Foundation
+import os
 
 ///
 /// Parse WebDAV XML responses to own types.
 ///
 enum ResponseParser {
+    ///
+    /// Tells about items the server describes in an unusual way, which nothing else reveals because they are listed like all others.
+    ///
+    private static let logger = Logger(category: "ResponseParser")
+
     static func items(from data: Data, webDAVPathPrefix: String) throws -> [Item] {
         let root = try XMLTreeBuilder(data: data).parse()
         let responses = root.elements(forName: "d:response")
@@ -87,9 +93,7 @@ enum ResponseParser {
 
         // MARK: displayName
 
-        guard let displayName = prop.firstElement(forName: "d:displayname")?.stringValue else {
-            throw RainmakerError.responseDecodingFailed(reason: "Failed to get display name for: \(href.absoluteString)")
-        }
+        let displayName = prop.firstElement(forName: "d:displayname")?.stringValue
 
         // MARK: isDirectory
 
@@ -123,7 +127,8 @@ enum ResponseParser {
 
         // MARK: permissions
 
-        guard let permissionsString = prop.firstElement(forName: "oc:permissions")?.stringValue else {
+        // The element is empty for an item which grants nothing.
+        guard let permissionsString = prop.firstElement(forName: "oc:permissions")?.text else {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to get permissions for: \(href.absoluteString)")
         }
 
@@ -165,15 +170,9 @@ enum ResponseParser {
 
         // MARK: owner
 
-        guard let ownerId = prop.firstElement(forName: "oc:owner-id")?.stringValue else {
-            throw RainmakerError.responseDecodingFailed(reason: "Failed to get owner id for: \(href.absoluteString)")
-        }
-
-        guard let ownerDisplayName = prop.firstElement(forName: "oc:owner-display-name")?.stringValue else {
-            throw RainmakerError.responseDecodingFailed(reason: "Failed to get owner display name for: \(href.absoluteString)")
-        }
-
-        let owner = User(id: ownerId, displayName: ownerDisplayName)
+        let ownerId = prop.firstElement(forName: "oc:owner-id")?.stringValue
+        let ownerDisplayName = prop.firstElement(forName: "oc:owner-display-name")?.stringValue
+        let owner = ownerId.map { User(id: $0, displayName: ownerDisplayName ?? $0) }
 
         // MARK: hasPreview
 
@@ -199,7 +198,11 @@ enum ResponseParser {
 
         // MARK: lock
 
-        let lock = parseLock(from: prop)
+        let lock = parseLock(from: prop, fileId: fileId)
+
+        if size == nil || displayName == nil || ownerDisplayName == nil || permissions.count < permissionsString.count {
+            logger.debug("Unusual item \(fileId) with size \(sizeValue), permissions \"\(permissionsString, privacy: .public)\", display name \"\(displayName ?? "")\", owner \"\(ownerId ?? "")\" and owner display name \"\(ownerDisplayName ?? "")\"")
+        }
 
         return Item(
             comments: comments,
@@ -217,7 +220,7 @@ enum ResponseParser {
             isMountRoot: isMountRoot,
             lock: lock,
             modification: modification,
-            name: displayName,
+            name: displayName ?? href.lastPathComponent,
             quota: quota,
             owner: owner,
             path: path,
@@ -232,7 +235,7 @@ enum ResponseParser {
     ///
     /// The server names an owner for the locks of users and clients only, and an editor for the locks of apps only.
     ///
-    private static func parseLock(from prop: Element) -> Lock? {
+    private static func parseLock(from prop: Element, fileId: Int) -> Lock? {
         guard prop.firstElement(forName: "nc:lock")?.stringValue == "1" else {
             return nil
         }
@@ -252,7 +255,13 @@ enum ResponseParser {
             case "0":
                 return owner.map { .user(owner: $0, time: creation, timeOut: timeOut) }
             case "1":
-                return (prop.firstElement(forName: "nc:lock-owner-editor")?.stringValue).map { .app(editor: $0, name: displayName, time: creation, timeOut: timeOut) }
+                let editor = prop.firstElement(forName: "nc:lock-owner-editor")?.stringValue
+
+                if editor == nil {
+                    logger.debug("Unusual item \(fileId) locked by an app without a name")
+                }
+
+                return .app(editor: editor, name: displayName, time: creation, timeOut: timeOut)
             case "2":
                 return owner.map { .token(owner: $0, time: creation, timeOut: timeOut) }
             default:

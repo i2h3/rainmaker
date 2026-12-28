@@ -32,12 +32,12 @@ public enum Lock: Model, Hashable {
     /// This corresponds to a `1` in the `nc:lock-owner-type`.
     ///
     /// - Parameters:
-    ///     - editor: The identifier of the app, which lets a client offer to join the editing session on the web or through direct editing.
+    ///     - editor: The identifier of the app, which lets a client offer to join the editing session on the web or through direct editing, or `nil` when the server does not tell it.
     ///     - name: The name of the app to show to the user, or `nil` when the server does not know it.
     ///     - time: When the item was locked.
     ///     - timeOut: When the lock ends, or `nil` when it lasts until the app removes it.
     ///
-    case app(editor: String, name: String?, time: Date, timeOut: Date?)
+    case app(editor: String?, name: String?, time: Date, timeOut: Date?)
 
     ///
     /// A WebDAV client locked the item with a `LOCK` request and holds the token which unlocks it.

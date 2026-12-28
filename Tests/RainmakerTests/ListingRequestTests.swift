@@ -6,7 +6,7 @@ import Rainmaker
 import Testing
 
 ///
-/// About how the listing of a folder reads what a recorded fixture does not contain: locked and encrypted items, comments, unusual names and permissions, a folder whose size and date the server does not know, and a server or an account with another path than the recorded one.
+/// About how the listing of a folder reads what a recorded fixture does not contain: locked and encrypted items, comments, unusual names and permissions, a folder whose size and date the server does not know, an item without an owner or a name, one without what identifies it, and a server or an account with another path than the recorded one.
 ///
 /// The properties of the locks are the ones the lock app of Nextcloud 31 to 35 sends for each kind of lock, with those it answers with `404` left out.
 ///
@@ -26,11 +26,11 @@ import Testing
     }
 
     ///
-    /// The answer to a listing of the root folder, which holds an ordinary file and one more item with the given name and properties.
+    /// The answer to a listing of the root folder, which holds an ordinary file and one more item with the given name and properties, without those named in `missing`.
     ///
-    private func listing(name: String, size: String = "12", modification: String? = "Tue, 14 Nov 2023 22:13:20 GMT", permissions: String = "RGDNVW", properties: String = "") -> MockRequesting {
+    private func listing(name: String, size: String = "12", modification: String? = "Tue, 14 Nov 2023 22:13:20 GMT", permissions: String = "RGDNVW", properties: String = "", missing: [String] = []) -> MockRequesting {
         let root = "/remote.php/dav/files/admin/"
-        let item = multistatusItem(root + name, size: size, modification: modification, permissions: permissions, properties: properties)
+        let item = multistatusItem(multistatusItem(root + name, size: size, modification: modification, permissions: permissions, properties: properties), lacking: missing)
         return MockRequesting(string: multistatus([multistatusItem(root, size: "24"), multistatusItem(root + "Readme.md"), item]), statusCode: 207)
     }
 
@@ -51,6 +51,12 @@ import Testing
         let folder = try await item(in: listing(name: "External/", size: "-1", modification: nil))
         #expect(folder.size == nil)
         #expect(folder.modification == Date(timeIntervalSince1970: 0))
+    }
+
+    @Test("The information about a folder the server has not scanned yet has no size")
+    func unscannedFolderInformation() async throws {
+        let session = MockRequesting(string: multistatus([multistatusItem("/remote.php/dav/files/admin/External/", size: "-1")]), statusCode: 207)
+        #expect(try await makeServer(session: session).info("/External").size == nil)
     }
 
     @Test("A name keeps its white space", arguments: [" Notes.md ", "\u{A0}"])
@@ -83,9 +89,42 @@ import Testing
         }
     }
 
-    @Test("A permission this library does not know is left out")
-    func unknownPermission() async throws {
-        #expect(try await item(in: listing(name: "Notes.md", permissions: "RG?")).permissions == [.share, .read])
+    @Test("A listing fails as a whole when an item lacks what identifies it, its version or what it allows", arguments: ["oc:fileid", "oc:id", "d:getetag", "nc:creation_time", "oc:size", "oc:permissions"])
+    func missingProperty(name: String) async {
+        await #expect {
+            let _: [Item] = try await makeServer(session: listing(name: "Notes.md", missing: [name])).enumerate(at: "/", recursively: false)
+        } throws: { error in
+            guard case RainmakerError.responseDecodingFailed = error else {
+                return false
+            }
+
+            return true
+        }
+    }
+
+    @Test("An item has the permissions this library knows, which can be none", arguments: [("RGDNVCKX", [.share, .read, .delete, .rename, .move, .createFile, .createDirectory]), ("", []), (" ", [])] as [(String, Set<Permission>)])
+    func permissions(letters: String, expected: Set<Permission>) async throws {
+        #expect(try await item(in: listing(name: "Notes.md", permissions: letters)).permissions == expected)
+    }
+
+    @Test("An item the server names no owner for has none")
+    func missingOwner() async throws {
+        let notes = try await item(in: listing(name: "Notes.md", missing: ["oc:owner-id", "oc:owner-display-name"]))
+        #expect(notes.owner == nil)
+
+        let object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(notes)) as? [String: Any])
+        #expect(object.keys.contains("owner") == false)
+    }
+
+    @Test("An owner without a display name goes by the identifier")
+    func missingOwnerDisplayName() async throws {
+        #expect(try await item(in: listing(name: "Notes.md", missing: ["oc:owner-display-name"])).owner == User(id: "admin", displayName: "admin"))
+    }
+
+    @Test("An item without a display name goes by the end of its path", arguments: ["Notes #1.md", "Folder #1/"])
+    func missingDisplayName(path: String) async throws {
+        let item = try await item(in: listing(name: path, missing: ["d:displayname"]))
+        #expect(item.name == path.replacingOccurrences(of: "/", with: ""))
     }
 
     @Test("An encrypted folder is marked as such", arguments: [("1", true), ("0", false)])
@@ -128,6 +167,12 @@ import Testing
     func appLock() async throws {
         let properties = "<nc:lock>1</nc:lock><nc:lock-owner-displayname>Text</nc:lock-owner-displayname><nc:lock-owner-type>1</nc:lock-owner-type><nc:lock-owner-editor>text</nc:lock-owner-editor><nc:lock-time>1700000000</nc:lock-time><nc:lock-timeout>1800</nc:lock-timeout>"
         #expect(try await item(in: listing(name: "Locked.md", properties: properties)).lock == .app(editor: "text", name: "Text", time: Date(timeIntervalSince1970: 1_700_000_000), timeOut: Date(timeIntervalSince1970: 1_700_001_800)))
+    }
+
+    @Test("An item stays locked when the server does not tell which app locked it")
+    func anonymousAppLock() async throws {
+        let properties = "<nc:lock>1</nc:lock><nc:lock-owner-type>1</nc:lock-owner-type><nc:lock-time>1700000000</nc:lock-time><nc:lock-timeout>1800</nc:lock-timeout>"
+        #expect(try await item(in: listing(name: "Locked.md", properties: properties)).lock == .app(editor: nil, name: nil, time: Date(timeIntervalSince1970: 1_700_000_000), timeOut: Date(timeIntervalSince1970: 1_700_001_800)))
     }
 
     @Test("A lock of a client names the user")

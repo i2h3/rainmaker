@@ -1331,6 +1331,8 @@ extension Server: Serving {
     /// Cancelling the task which iterates the stream, or dropping the stream before its end, ends the requests as well.
     /// A cancelled iteration ends without an error, so check `Task.isCancelled` before taking the items received for all of them.
     ///
+    /// No item is ever left out. When the server does not tell what identifies one of them, its version or what the account may do with it, the listing fails instead, because a missing item would pass for a deleted one.
+    ///
     /// - Parameters:
     ///     - path: The root directory to enter.
     ///     - recursively: Whether subdirectories should be traversed, too.
@@ -1339,6 +1341,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set. Only this error is thrown by the call itself, every other one by the iteration of the stream.
     ///     - ``RainmakerError/notFound`` when nothing exists at the given path.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other unexpected server response.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer does not describe every item as an ``Item``.
     ///
     /// ## Usage
     ///
@@ -1418,6 +1421,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when nothing exists at the given path.
     ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other unexpected server response.
+    ///     - ``RainmakerError/responseDecodingFailed(reason:)`` when the answer does not describe every item as an ``Item``. No item is ever left out, because it would pass for a deleted one.
     ///
     public func enumerate(at path: String, recursively: Bool) async throws -> [Item] {
         var items = [Item]()
