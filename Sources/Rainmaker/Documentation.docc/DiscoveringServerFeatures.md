@@ -25,6 +25,8 @@ Features built on AI, such as those of Nextcloud Assistant behind the ``Assistan
 - ``Activity``
 - ``Assistant``
 - ``ChunkedUpload``
+- ``FileNameViolation``
+- ``FileNaming``
 - ``Notes``
 - ``Notifications``
 - ``PushNotifications``

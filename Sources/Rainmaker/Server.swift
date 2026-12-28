@@ -1311,7 +1311,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/directoryNotEmpty`` when a directory is uploaded into a non-empty remote directory while `force` is `false`.
     ///     - ``RainmakerError/destinationChanged(_:)`` when somebody else changed, deleted or added a file on the server while its local counterpart was being uploaded and `force` is `true`.
     ///     - ``RainmakerError/sourceChanged(_:)`` when a file changed while it was being uploaded in chunks.
-    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `404` when a single file is uploaded into a remote directory which does not exist, or `507` when the account's quota is exhausted.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `400` for a name the server refuses, see ``FileNaming``, `404` when a single file is uploaded into a remote directory which does not exist, or `507` when the account's quota is exhausted.
     ///     - `CocoaError` with the code `fileReadUnknown`, whose `filePath` names the file, when a file which has to be sent cannot be opened, or when the source is neither a file nor a directory but a pipe, a socket or a device. The server's version of the file stays as it is.
     ///     - `URLError` with the code `cancelled` or `CancellationError` when the calling task is cancelled.
     ///
@@ -1489,7 +1489,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a file or directory already exists at the given path.
     ///     - ``RainmakerError/notFound`` when the parent directory does not exist.
-    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other unexpected server response.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other unexpected server response, such as `400` for a name the server refuses, see ``FileNaming``.
     ///
     public func createDirectory(_ path: String) async throws {
         try requireCredentials()
@@ -1577,7 +1577,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the source or the destination's parent directory does not exist.
     ///     - ``RainmakerError/destinationExists(_:)`` when the destination is occupied and `overwrite` is `false`.
-    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `400` for a name the server refuses, see ``FileNaming``.
     ///
     public func move(_ source: String, to destination: String, overwrite: Bool) async throws {
         try requireCredentials()

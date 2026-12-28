@@ -11,7 +11,7 @@
 
 A simple Swift library and command line tool to access [Nextcloud](https://www.nextcloud.com) programmatically:
 
-- **Files**, including the trash bin.
+- **Files**, including the trash bin and the server's rules for names.
 - **Accounts**: logging in through a browser or a QR code, app passwords, wiping a device, the current user, other users and their avatars.
 - **Server**: its status, capabilities and apps, and a stream of changes.
 - **Activities**, **notifications** and **collectives**.
