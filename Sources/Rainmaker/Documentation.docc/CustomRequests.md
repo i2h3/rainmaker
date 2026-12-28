@@ -16,7 +16,7 @@ The HTTP and the WebSocket sides are separate because a `URLSession` typed as ``
 
 ### Creating a Server
 
-- ``Server/init(address:password:user:session:webSocket:userAgent:)``
+- ``Server/init(address:password:user:userId:session:webSocket:userAgent:)``
 - ``Server/address``
 - ``Server/password``
 - ``Server/user``

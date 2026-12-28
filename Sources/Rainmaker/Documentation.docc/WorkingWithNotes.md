@@ -27,7 +27,7 @@ Files such as images are attached to a note by uploading them, which returns the
 They are retrieved by that path into memory or streamed into a local file.
 Only release 6.1.0 and newer of the notes app keep the attachments of a note in a folder of their own and can delete them.
 The version of its API does not tell this, but ``Notes/isAppVersion(atLeast:)`` and the helpers built on it do, such as ``Notes/supportsAttachmentDeletion``.
-An attachment is retrieved bypassing the local HTTP cache, but a session still stores the response in its `URLCache`, so a session shared by several accounts or handling private files is best configured without one, see ``Server/init(address:password:user:session:webSocket:userAgent:)``.
+An attachment is retrieved bypassing the local HTTP cache, but a session still stores the response in its `URLCache`, so a session shared by several accounts or handling private files is best configured without one, see ``Server/init(address:password:user:userId:session:webSocket:userAgent:)``.
 
 ### Settings
 

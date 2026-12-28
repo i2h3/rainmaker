@@ -60,6 +60,13 @@
         static let seededUser = (id: "alice", displayName: "Alice")
 
         ///
+        /// The account seeded for `UserIdTests`, which logs in with its email address, so that the login name differs from the identifier.
+        ///
+        /// It is an account of its own rather than the administrator's, because `CurrentUserTests` records the email address of the latter as well. The same literals appear in the test suite, which cannot import this module, and the password is that of an account which exists in the containers of a recording only.
+        ///
+        static let seededMailUser = (id: "bob", displayName: "Bob", email: "bob@example.com", password: "8D0A7F5C-6C0B-4E0E-9E5B-0B6A1C3F2D41" + "F2B7C9E4-3A5D-4F18-8C6E-7D9012AB34CD")
+
+        ///
         /// Generate the baseline tree on disk and upload it to the server.
         ///
         /// This is idempotent: the local tree is regenerated and uploaded with `force` so that an existing remote state is reconciled to the baseline.
@@ -97,8 +104,10 @@
                 try await seedConversation()
             } else if testID.contains("ConversationMutationTests/") {
                 // The suite searches for and starts a conversation with a second account, and sends into the seeded conversation.
-                try await seedUser()
+                try await seedUser(Self.seededUser.id, displayName: Self.seededUser.displayName)
                 try await seedConversation()
+            } else if testID.contains("UserIdTests/") {
+                try await seedUser(Self.seededMailUser.id, displayName: Self.seededMailUser.displayName, email: Self.seededMailUser.email, password: Self.seededMailUser.password)
             } else if testID.contains("NotesTests/fetchNone") {
                 // The fixture records an account without a single note, so the seeded notes folder has to be gone beforehand. The baseline is restored before every following test, which brings it back.
                 try? await server.delete("/\(notesFolder)")
@@ -141,17 +150,17 @@
         }
 
         ///
-        /// Create the account described by ``seededUser`` unless it already exists.
+        /// Create an account unless it already exists.
         ///
-        /// Accounts live outside the account's files just like conversations, so ``reset()`` neither removes nor restores them and the one created here survives for the rest of the container's life. That is why this is idempotent and why every test of `ConversationMutationTests` asks for it rather than only the first, for the same reason ``seedConversation()`` gives.
+        /// Accounts live outside the account's files just like conversations, so ``reset()`` neither removes nor restores them and the one created here survives for the rest of the container's life. That is why this is idempotent and why every test which needs one asks for it rather than only the first, for the same reason ``seedConversation()`` gives.
         ///
         /// The library covers no administration of accounts, so the requests to the provisioning API are built with ``Server/makeOCSRequest(for:method:queryItems:)`` and performed on a session of their own, as the administrator the recording authenticates as. The server asks for the administrator's password to be confirmed before it creates an account, which a request authenticated with that password already counts as.
         ///
-        /// The password is built from two random UUIDs, which is long and varied enough for a password policy to accept, and it is never used, because no recording logs in as this account.
+        /// Unless one is given, the password is built from two random UUIDs, which is long and varied enough for a password policy to accept, and which nobody can log in with.
         ///
-        private func seedUser() async throws {
+        private func seedUser(_ id: String, displayName: String, email: String = "", password: String = UUID().uuidString + UUID().uuidString) async throws {
             let session = URLSession(configuration: .ephemeral)
-            let lookup = try server.makeOCSRequest(for: "cloud/users/\(Self.seededUser.id)", method: .get)
+            let lookup = try server.makeOCSRequest(for: "cloud/users/\(id)", method: .get)
             let (_, lookupResponse) = try await session.data(for: lookup)
 
             // The server answers `404` for an account which does not exist, and any other failure surfaces when creating it.
@@ -161,7 +170,7 @@
 
             var request = try server.makeOCSRequest(for: "cloud/users", method: .post)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONSerialization.data(withJSONObject: ["userid": Self.seededUser.id, "password": UUID().uuidString + UUID().uuidString, "displayName": Self.seededUser.displayName])
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["userid": id, "password": password, "displayName": displayName, "email": email])
 
             let (_, urlResponse) = try await session.data(for: request)
 

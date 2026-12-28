@@ -110,6 +110,24 @@ import Testing
 
     // MARK: - Splitting
 
+    @Test("Chunked Upload Below The User ID")
+    func belowUserId() async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+        let session = MockRequesting(responder: Self.defaultAnswer(for:))
+        let server = Server(address: serverAddress, password: "secret", user: "jane@example.com", userId: "jane", session: session)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        try await server.upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
+
+        let steps = session.requests.filter { ["MKCOL", "PUT", "MOVE"].contains($0.httpMethod) }
+        #expect(steps.map(\.httpMethod) == ["MKCOL", "PUT", "PUT", "MOVE"])
+        #expect(steps.allSatisfy { path(of: $0)?.hasPrefix("/remote.php/dav/uploads/jane/") == true })
+        #expect(steps.allSatisfy { $0.value(forHTTPHeaderField: "Destination") == "http://localhost/remote.php/dav/files/jane/Large.bin" })
+    }
+
     @Test("Large File Is Sent In Chunks")
     func chunkedSequence() async throws {
         let size = 2 * Server.minimumChunkSize + 1
