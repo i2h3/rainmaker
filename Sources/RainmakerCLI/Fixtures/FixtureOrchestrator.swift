@@ -45,6 +45,7 @@
             "NoteAttachmentTests",
             "NoteMutationTests",
             "NotesTests",
+            "SearchTests",
             "UploadTests",
             "UserIdTests",
         ]
@@ -66,7 +67,7 @@
         ///
         /// The apps installed on every deployed container, because the suites covering them cannot record anything without them.
         ///
-        /// Neither the notes app nor the Talk app is part of a Nextcloud installation, so without this the endpoints behind ``Server/notes()`` and ``Server/conversations()`` would not exist and those suites would capture nothing but a not found response. Recording therefore depends on the Nextcloud app store being reachable, which serves the newest release compatible with the server version deployed. That also means the fixtures of those five suites track a release of their app rather than a release of the server, which is why their assertions rest on state ``FixtureProvisioner`` seeds instead of on whatever the app creates by itself.
+        /// Neither the notes app nor the Talk app is part of a Nextcloud installation, so without this the endpoints behind ``Server/notes()`` and ``Server/conversations()`` would not exist, those suites would capture nothing but a not found response, and `SearchTests` would miss the search providers of both apps. Recording therefore depends on the Nextcloud app store being reachable, which serves the newest release compatible with the server version deployed. That also means the fixtures of those six suites track a release of their app rather than a release of the server, which is why their assertions rest on state ``FixtureProvisioner`` seeds instead of on whatever the app creates by itself.
         ///
         /// They are declared through ``NextcloudConfiguration/enabledApps``, so ``NextcloudContainerManager/deploy(configuration:)`` installs and enables them before returning, under the app store allowance of ``NextcloudContainerManager/defaultAppInstallationTimeout``. Everything after deployment can therefore assume both apps are already answering, which each of them is nevertheless probed for.
         ///

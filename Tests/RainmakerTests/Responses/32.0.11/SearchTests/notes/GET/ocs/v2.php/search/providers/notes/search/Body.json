@@ -1,0 +1,1 @@
+{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"name":"Notes","isPaginated":false,"entries":[{"thumbnailUrl":"","title":"Pancakes","subline":"","resourceUrl":"http:\/\/localhost\/apps\/notes\/note\/114","icon":"icon-notes-trans","rounded":false,"attributes":[]}],"cursor":null}}}

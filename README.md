@@ -14,13 +14,14 @@ A simple Swift library and command line tool to access [Nextcloud](https://www.n
 - **Files**, including the trash bin and the server's rules for names.
 - **Accounts**: logging in through a browser or a QR code, app passwords, wiping a device, the current user, other users and their avatars.
 - **Server**: its status, capabilities and apps, and a stream of changes.
+- **Unified search** through files, Talk, notes, calendars and whatever else the apps of the server offer.
 - **Activities**, **notifications** and **collectives**.
 - **Notes**: incremental and chunked synchronization, summaries without their text, conflict detection, attachments, and helpers which predict a note's title and category and reference its attachments the way the notes and Text apps do.
 - **Talk**: conversations with their last message, the latest messages of one, one-to-one conversations with users found by a search, and sending messages and files.
 - **Nextcloud Assistant**: chat sessions, text and voice messages, and awaiting answers.
 - **AI tasks** of the server's task processing.
 
-The tool `rainmaker-cli` covers most of this, but neither Nextcloud Assistant nor AI tasks.
+The tool `rainmaker-cli` covers most of this, but neither the unified search nor Nextcloud Assistant nor AI tasks.
 
 The library keeps no state between calls and needs no synchronization engine, so it suits a single action in Shortcuts as well as an app which keeps its own copy of an account's data.
 For further information, see [the documentation which is built from the source code and deployed to GitHub Pages](https://i2h3.github.io/rainmaker/).

@@ -35,6 +35,7 @@ The Swift Package Manager is the only supported way.
 - <doc:Authenticating>
 - <doc:Users>
 - <doc:DiscoveringServerFeatures>
+- <doc:UnifiedSearch>
 - <doc:ObservingChanges>
 - <doc:ActivityStream>
 - <doc:UserNotifications>

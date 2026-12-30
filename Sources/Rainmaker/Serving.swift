@@ -93,6 +93,16 @@ protocol Serving: Sendable {
     func capabilities() async throws -> CapabilitySet
 
     ///
+    /// List the providers of the server's unified search, such as files, Talk messages or notes.
+    ///
+    func searchProviders() async throws -> [SearchProvider]
+
+    ///
+    /// Search one provider of the server's unified search by a term.
+    ///
+    func search(_ term: String, in provider: String, limit: Int) async throws -> [SearchResult]
+
+    ///
     /// List the kinds of AI tasks the server can run for the authenticated user.
     ///
     func taskTypes() async throws -> [TaskType]
