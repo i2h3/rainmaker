@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<ocs>
+ <meta>
+  <status>failure</status>
+  <statuscode>996</statuscode>
+  <message>Internal Server Error
+</message>
+ </meta>
+ <data/>
+</ocs>
