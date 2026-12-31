@@ -112,8 +112,8 @@ import Testing
     /// The path below the account's WebDAV root the draft of the given file is uploaded to, derived the way the library promises to derive it.
     ///
     private func draftPath(for fileName: String, pathExtension: String) -> String {
-        let transferName = Server.uploadTransferName(for: "\(token)/\(fileName)", size: Int64(bytes.count), modification: modification)
-        return pathExtension.isEmpty ? "\(folder)/\(transferName)" : "\(folder)/\(transferName).\(pathExtension)"
+        let draftName = Server.draftName(for: "\(token)/\(fileName)", size: Int64(bytes.count), modification: modification)
+        return pathExtension.isEmpty ? "\(folder)/\(draftName)" : "\(folder)/\(draftName).\(pathExtension)"
     }
 
     ///
@@ -598,6 +598,18 @@ import Testing
         #expect(try path(of: upload) == "/remote.php/dav/files/admin/\(draftPath)")
         #expect(body["filePath"] as? String == draftPath)
         #expect(body["fileName"] as? String == "README")
+    }
+
+    @Test("Only The Same Version Of A File Gets The Same Draft Name")
+    func draftName() {
+        let name = Server.draftName(for: "\(token)/Report 1.pdf", size: 42, modification: modification)
+
+        #expect(name.count == 32)
+        #expect(name.allSatisfy { $0.isHexDigit && $0.isUppercase == false })
+        #expect(Server.draftName(for: "\(token)/Report 1.pdf", size: 42, modification: modification) == name)
+        #expect(Server.draftName(for: "\(token)/Report 2.pdf", size: 42, modification: modification) != name)
+        #expect(Server.draftName(for: "\(token)/Report 1.pdf", size: 43, modification: modification) != name)
+        #expect(Server.draftName(for: "\(token)/Report 1.pdf", size: 42, modification: nil) != name)
     }
 
     @Test("Sending A Missing File Sends Nothing")

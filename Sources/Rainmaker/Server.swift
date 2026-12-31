@@ -798,29 +798,32 @@ public final class Server: Sendable {
     }
 
     ///
-    /// The name of the folder below ``uploadsAddress`` in which the chunks of the given file are staged.
+    /// The name, without an extension, under which ``sendFile(_:toConversation:caption:)`` uploads the draft of a file.
     ///
-    /// It is derived from the remote path, the size and the modification date rather than drawn at random, so that uploading the same file to the same place always uses the same folder, which keeps the requests of a transfer reproducible, while a changed file uses a different one. Two devices uploading the same version of a file at the same time therefore share a folder, so the later one removes the chunks of the earlier one, which can fail because of that.
+    /// It is derived from the given path, which consists of the conversation and the name of the file, the size and the modification date, so that the same version of a file always gets the same name and a changed one another.
     ///
-    static func uploadTransferName(for remoteFilePath: String, size: Int64, modification: Date?) -> String {
-        String(Data("\(remoteFilePath)\n\(size)\n\(modification?.wholeSecondsSince1970 ?? 0)".utf8).sha256HexString.prefix(32))
+    static func draftName(for path: String, size: Int64, modification: Date?) -> String {
+        String(Data("\(path)\n\(size)\n\(modification?.wholeSecondsSince1970 ?? 0)".utf8).sha256HexString.prefix(32))
     }
 
     ///
     /// Upload a single large file in chunks which the server assembles into the file at the given remote path.
     ///
-    /// This is the chunked counterpart of the single request in ``uploadFile(_:to:force:chunkSize:)``, which decides between the two. The transfer follows the server's chunked upload protocol: a folder named by ``uploadTransferName(for:size:modification:)`` is created below ``uploadsAddress``, every chunk is sent into it under its one-based position, and a final move of the folder's virtual `.file` makes the server assemble the chunks into the destination. A folder left behind by an interrupted attempt is removed before the transfer starts over, so the server never assembles chunks of two attempts. A failure or a cancellation before the final move removes the folder again through ``cleanUp(within:_:)``.
+    /// This is the chunked counterpart of the single request in ``uploadFile(_:to:force:chunkSize:)``, which decides between the two. The transfer follows the server's chunked upload protocol: a folder is created below ``uploadsAddress``, every chunk is sent into it under its one-based position, and a final move of the folder's virtual `.file` makes the server assemble the chunks into the destination. A failure or a cancellation before the final move removes the folder again through ``cleanUp(within:_:)``.
+    ///
+    /// The folder has a random name, so that a new attempt never meets the chunks of the last one. The server may still be assembling them, and removing them then can leave a file behind which is cut off. The name also has to be unique on the whole server, because one backed by an object storage keeps track of an upload by the name of its folder alone, for all accounts together.
+    /// The price is that no later attempt removes a folder which was left behind, be it because the connection was lost or because the outcome is open. It stays until the server discards it.
     ///
     /// Every request names the final destination in its `Destination` header, which is what makes a server backed by an object storage stream the chunks straight into their final place, and the total size in `OC-Total-Length`, which a server keeping its files locally checks against the assembled size before it puts the file in place and which lets both reject a file exceeding the quota before the first chunk is stored.
     ///
     /// The file is checked for changes once every chunk has been read, because a file which changed underneath the transfer would be assembled from chunks of two different versions. Such a transfer is abandoned with ``RainmakerError/sourceChanged(_:)`` rather than finalized.
     ///
     /// The outcome is open when the final move is not answered, be it because of a timeout, a lost connection or a cancellation, or when it is answered with a status which does not prove that the server refused it, such as one a reverse proxy sends when it does not want to wait any longer. The server may still be reading the chunks then, and would put a file in place which is cut off if they were removed, so ``finishUploadTransfer(_:destination:replacing:totalSize:modification:)`` leaves the folder to the server, which removes it once the file is assembled.
-    /// Until then the destination can be complete, old or cut off. Only the size and the date of the uploaded file prove that it has arrived. The old ones, or no file at all, prove nothing, because the server updates them last. A new attempt removes the folder after all, so it should not start before ``assemblyTimeout(forTotalSize:)`` has passed.
+    /// Until then the destination can be complete, old or cut off. Only the size and the date of the uploaded file prove that it has arrived. The old ones, or no file at all, prove nothing, because the server updates them last.
     ///
     private func uploadFileChunked(_ source: URL, to remoteFilePath: String, replacing remoteItem: Item?, size: Int64, chunkSize: Int64, modification: Date?) async throws {
         let destination = webDAVAddress.appendingCompatibility(path: remoteFilePath)
-        let transfer = uploadsAddress.appendingCompatibility(path: Self.uploadTransferName(for: remoteFilePath, size: size, modification: modification), directoryHint: .notDirectory)
+        let transfer = uploadsAddress.appendingCompatibility(path: UUID().uuidString, directoryHint: .notDirectory)
         logger.debug("Uploading \(size) bytes in chunks of \(chunkSize) bytes via \"\(transfer.absoluteString)\"...")
 
         try await createUploadTransfer(at: transfer, destination: destination)
@@ -859,7 +862,7 @@ public final class Server: Sendable {
             // The last step could not tell a request which was never sent from one without an answer, and would leave the chunks behind.
             try Task.checkCancellation()
         } catch {
-            // The folder is removed on a best effort basis so that a failed transfer does not occupy the account's quota until the server expires it.
+            // The folder is removed on a best effort basis so that a failed transfer does not occupy the server's storage until the server expires it.
             await cleanUp { try await self.deleteUploadTransfer(transfer) }
             throw error
         }
@@ -908,11 +911,11 @@ public final class Server: Sendable {
     }
 
     ///
-    /// Create the folder a chunked upload is staged in, replacing one left behind by an interrupted attempt.
+    /// Create the folder a chunked upload is staged in.
     ///
     /// The destination is named already here because a server backed by an object storage decides at this point where the chunks are streamed to. A server keeping its files locally ignores it.
     ///
-    private func createUploadTransfer(at transfer: URL, destination: URL, replacingExisting: Bool = true) async throws {
+    private func createUploadTransfer(at transfer: URL, destination: URL) async throws {
         var request = try makeWebDAVRequest(for: transfer, method: .mkcol)
         request.setValue(destination.absoluteString, forHTTPHeaderField: "Destination")
 
@@ -922,14 +925,8 @@ public final class Server: Sendable {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to cast URLResponse to HTTPURLResponse.")
         }
 
-        // An existing folder was left behind by an interrupted attempt. It is removed and created anew rather than reused, so that the server never assembles chunks of two attempts, and only once so that a server answering this way for another reason cannot keep this going forever.
-        if response.status == .methodNotAllowed, replacingExisting {
-            try await deleteUploadTransfer(transfer)
-            try await createUploadTransfer(at: transfer, destination: destination, replacingExisting: false)
-            return
-        }
-
-        guard response.status == .created else {
+        // The name is new, so a folder which exists already was created by this very request, which a proxy sent twice.
+        guard response.status == .created || response.status == .methodNotAllowed else {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
     }
@@ -954,7 +951,7 @@ public final class Server: Sendable {
             throw RainmakerError.notFound
         }
 
-        // A chunk answers 201 Created, or 204 No Content when it replaces one of an earlier attempt.
+        // A chunk answers 201 Created, or 204 No Content when a proxy sent it before.
         guard response.status == .created || response.status == .noContent else {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
@@ -1042,7 +1039,7 @@ public final class Server: Sendable {
     ///     - removal: Sends the request which removes it.
     ///
     func cleanUp(within seconds: TimeInterval = 10, _ removal: @escaping @Sendable () async throws -> Void) async {
-        // A request of a cancelled task fails at once, so the removal gets a task of its own, which does not inherit the cancellation. It is awaited because another attempt uses the same names on the server.
+        // A request of a cancelled task fails at once, so the removal gets a task of its own, which does not inherit the cancellation. It is awaited because the process may end with the call, and because another attempt at sending a file uses the same draft.
         let task = Task {
             _ = try? await removal()
         }
@@ -1287,14 +1284,14 @@ extension Server: Serving {
     /// In a directory, links to other directories and broken ones are left out, and what the server holds in their place stays there, even with `force`. The same goes for pipes, sockets and devices. With `force`, a directory takes the place of a remote file even when everything in it is left out.
     ///
     /// A file larger than `chunkSize` is not sent in a single request but as a sequence of chunks the server assembles once the last one has arrived, which keeps uploads of large files within the request size and time limits of the server and any reverse proxy in front of it.
-    /// The chunks are staged in a folder below ``uploadsAddress`` and sent one after another. That folder is removed again when the upload fails or is cancelled before all of them have arrived, or when the server refuses to assemble them, unless somebody else deleted the file on the server meanwhile or the server cannot be reached any more. The upload ends after that, or after ten seconds without an answer, so wait for its end before uploading the same file again. When it took those ten seconds, the server may still remove the folder later, and with it the chunks of a new attempt, so give it the time an upload with an open outcome needs, as described below.
+    /// The chunks are staged in a folder below ``uploadsAddress``, of which every attempt has one of its own, and sent one after another. That folder is removed again when the upload fails or is cancelled before all of them have arrived, or when the server refuses to assemble them, unless it does so with `423` or `507`, somebody else deleted the file on the server meanwhile or the server cannot be reached any more. The upload ends after that, or after ten seconds without an answer.
     /// The chunk size is raised to ``minimumChunkSize`` when a smaller one is requested, because a server backed by an object storage rejects smaller chunks, and beyond that as far as needed for the file to fit into the ten thousand chunks a transfer may consist of. It should not exceed the ``ChunkedUpload/maxSize`` the server advertises, which is not enforced here because the server does not enforce it either.
     /// A file which changes while it is being uploaded is not assembled on the server; the upload fails with ``RainmakerError/sourceChanged(_:)`` instead.
     /// The server answers the last request only once it has assembled the file. The upload allows it five to 30 minutes for that, depending on the size of the file and even when the session allows less for a request, but a reverse proxy in front of the server may end the wait earlier with `504`.
     ///
     /// > Important: An upload which ends with an error of the session, such as a timeout, a lost connection or a cancellation, or with ``RainmakerError/unexpectedStatus(code:)`` can leave its outcome open, because the server may still finish it. Chunks it may still be assembling are left to it then, and the destination can be complete, old or cut off.
     /// > Only the size and the date of the uploaded file, as ``info(_:)`` returns them, prove that it has arrived. The old ones, or no file at all, prove nothing, because the server updates them last, when it may already have replaced the content.
-    /// > Give the server as long as the upload itself allows it, which is up to 30 minutes, and then upload the file again. A new attempt removes the chunks of the last one, and with them those of an assembly which may still be running. The server discards chunks which are left behind after one to two days, provided that its background jobs run.
+    /// > Give the server as long as the upload itself allows it, which is up to 30 minutes, and then upload the file again. Doing so earlier does the file no harm, because every attempt sends chunks of its own, but it can fail while the server still finishes the last one, for example with `423`, or without `force` with ``RainmakerError/fileAlreadyExists(_:)`` because the file of the last one is there by then. The server discards chunks which are left behind, also by an attempt refused with `423`, after one to two days, provided that its background jobs run.
     /// > When ``info(_:)`` shows a size by then which is neither the old one nor the one of the uploaded file, the server holds only the beginning of the latter, or a version somebody else has saved meanwhile. If it is cut off, delete it with ``delete(_:)`` before uploading the file again, because its date counts as newer and even a forced upload skips it without an error.
     /// > The error does not name the file, so compare all files with those on the server after the upload of a directory.
     ///
@@ -2400,8 +2397,8 @@ extension Server: Serving {
         let fileName = source.lastPathComponent
 
         // The draft name only has to be unique within the draft folder. Deriving it from the file rather than drawing it at random makes a retry of the same file overwrite its earlier draft instead of piling up copies, and keeps the requests of a recording replayable. The extension is kept because the server derives the type of the file from it.
-        let transferName = Self.uploadTransferName(for: "\(token)/\(fileName)", size: size, modification: attributes[.modificationDate] as? Date)
-        let draftPath = source.pathExtension.isEmpty ? "\(folder)/\(transferName)" : "\(folder)/\(transferName).\(source.pathExtension)"
+        let draftName = Self.draftName(for: "\(token)/\(fileName)", size: size, modification: attributes[.modificationDate] as? Date)
+        let draftPath = source.pathExtension.isEmpty ? "\(folder)/\(draftName)" : "\(folder)/\(draftName).\(source.pathExtension)"
 
         do {
             try await uploadFile(source, to: "/\(draftPath)", force: true, chunkSize: Self.defaultChunkSize)
