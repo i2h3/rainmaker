@@ -10,7 +10,7 @@ A forced transfer of a folder deletes everything in the destination which the so
 A file which is on both sides is overwritten when it changed, unless the one in the destination is newer.
 A single file never takes the place of a folder.
 When somebody else changes, deletes or adds a file on the server while its local counterpart is being uploaded, it stays as they left it, and the upload ends with ``RainmakerError/destinationChanged(_:)``, or without force with ``RainmakerError/fileAlreadyExists(_:)``.
-Symbolic links stand for what they lead to, and a folder with names the local volume takes for the same one, such as `Photo.jpg` and `photo.jpg`, is not downloaded.
+Symbolic links stand for what they lead to, and a folder which holds names the local volume treats as the same, such as `Photo.jpg` and `photo.jpg`, is not downloaded.
 The server refuses some names, and the ``FileNaming`` capability tells which before anything is sent.
 
 A file larger than the chunk size is uploaded in chunks the server assembles, which keeps large uploads within the request limits of the server and any reverse proxy in front of it.

@@ -528,7 +528,7 @@ import Testing
         #expect(try await eventually { isFinished.get() })
     }
 
-    @Test("Chunks Are Only Removed When The Server Refuses To Assemble Them", arguments: [(400, true), (403, true), (404, false), (408, false), (409, true), (412, true), (423, false), (429, false), (500, false), (502, false), (503, false), (504, false), (507, false)])
+    @Test("Chunks Are Only Removed When The Server Refuses To Assemble Them", arguments: [(400, true), (403, true), (404, false), (408, false), (409, true), (412, true), (415, true), (423, false), (429, false), (500, false), (502, false), (503, false), (504, false), (507, false)])
     func failedAssembly(statusCode: Int, removesChunks: Bool) async throws {
         let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
 
@@ -620,19 +620,13 @@ import Testing
             try? FileManager.default.removeItem(at: file.directory)
         }
 
-        // Assembling into a directory which does not exist is answered with a conflict, exactly as a single request is.
-        let session = MockRequesting { request in
-            if request.httpMethod == "MOVE" {
-                return (Data(), 409, nil)
-            }
-
-            return Self.defaultAnswer(for: request)
-        }
+        // The server looks for the directory with every chunk.
+        let session = MockRequesting { $0.httpMethod == "PUT" ? (Data(), 404, nil) : Self.defaultAnswer(for: $0) }
 
         await #expect(throws: RainmakerError.notFound) {
             try await makeServer(session: session).upload(file.url, to: "/Missing", force: false, chunkSize: Server.minimumChunkSize)
         }
 
-        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE", "DELETE"])
+        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "DELETE"])
     }
 }

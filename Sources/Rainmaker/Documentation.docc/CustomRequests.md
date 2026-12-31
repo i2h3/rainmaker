@@ -20,6 +20,7 @@ The HTTP and the WebSocket sides are separate because a `URLSession` typed as ``
 - ``Server/address``
 - ``Server/password``
 - ``Server/user``
+- ``Server/userId``
 - ``Server/userAgent``
 
 ### Addresses

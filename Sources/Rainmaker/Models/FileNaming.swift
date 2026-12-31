@@ -7,7 +7,7 @@ import Foundation
 /// The server's rules for the names of files and directories, with which a client can check a name before it sends anything.
 ///
 /// A server refuses names such as `.htaccess` and those ending in `.part`, and when its administrator wants all names to work on Windows also those such as `con.txt` and `What?`.
-/// ``Server/createDirectory(_:)``, ``Server/upload(_:to:force:chunkSize:)`` and ``Server/move(_:to:overwrite:)`` send every name as it is, and for a refused one they throw ``RainmakerError/unexpectedStatus(code:)`` with `400`, which does not tell the reason. ``violation(for:)`` does.
+/// ``Server/createDirectory(_:)``, ``Server/upload(_:to:force:chunkSize:)`` and ``Server/move(_:to:overwrite:)`` send every name as it is, and for a refused one they throw an error which does not tell the reason: mostly ``RainmakerError/unexpectedStatus(code:)`` with `400`, but for one ending in `.part` in lower case, which the server takes for an existing file, for example ``RainmakerError/fileAlreadyExists(_:)`` or ``RainmakerError/responseDecodingFailed(reason:)``. ``violation(for:)`` tells it.
 ///
 /// The server advertises the rules inside the `files` capability object, which is why ``key`` is `"files"`, as it is for ``ChunkedUpload`` and ``Trashing``. Before Nextcloud 35, only authenticated clients receive this object.
 /// The rules are those from the moment the capabilities were requested, and an administrator can change them at any time.
@@ -16,7 +16,7 @@ import Foundation
 ///
 /// - Names with characters outside the Basic Multilingual Plane, such as most emoji, when its database cannot store them.
 /// - Names which an app such as File access control does not allow.
-/// - Every name in a directory whose own name breaks a rule, except for that about extensions.
+/// - Every name below a directory whose own name breaks a rule. When that rule is a forbidden extension which begins with a dot, such as `.filepart` but not `.part`, a client can still create and upload something there, but not move something there.
 ///
 public struct FileNaming: Capability {
     ///
@@ -53,7 +53,7 @@ public struct FileNaming: Capability {
     public let forbiddenExtensions: [String]
 
     ///
-    /// Whether the rules contain everything Windows does not allow in names, or `nil` before Nextcloud 32, which does not tell it.
+    /// Whether the rules contain everything Windows does not allow in names, or `nil` when the server does not tell it, which is before Nextcloud 32 and to clients without credentials.
     ///
     /// This corresponds to the Nextcloud `files.windows_compatible_filenames` capability. ``violation(for:)`` does not need it, because the lists contain these rules already.
     ///
@@ -104,7 +104,7 @@ public struct FileNaming: Capability {
     /// Find the first rule of the server a name breaks.
     ///
     /// The rules are checked in the order of the cases of ``FileNameViolation``, as the server does it.
-    /// Upper and lower case make no difference, except for ``forbiddenCharacters``. The same letter in different Unicode forms does, because the server compares the bytes of a name.
+    /// Upper and lower case make no difference, except for ``forbiddenCharacters``. The same letter in different Unicode forms does make one, because the server compares the bytes of a name, but it also looks for the composed form of the name in ``forbiddenNames``.
     ///
     /// - Parameters:
     ///     - name: The name of a single file or directory. In a path, the slash would break a rule.
@@ -131,7 +131,10 @@ public struct FileNaming: Capability {
             return .tooLong
         }
 
-        if let entry = forbiddenNames.first(where: { lowercased == Data($0.lowercased().utf8) }) {
+        // The server looks for these names a second time after it composed the letters.
+        let composed = Data(name.precomposedStringWithCanonicalMapping.lowercased().utf8)
+
+        if let entry = forbiddenNames.first(where: { [lowercased, composed].contains(Data($0.lowercased().utf8)) }) {
             return .forbiddenName(entry)
         }
 

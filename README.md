@@ -18,10 +18,10 @@ A simple Swift library and command line tool to access [Nextcloud](https://www.n
 - **Activities**, **notifications** and **collectives**.
 - **Notes**: incremental and chunked synchronization, summaries without their text, conflict detection, attachments, and helpers which predict a note's title and category and reference its attachments the way the notes and Text apps do.
 - **Talk**: conversations with their last message, the latest messages of one, one-to-one conversations with users found by a search, and sending messages and files.
-- **Nextcloud Assistant**: chat sessions, text and voice messages, and awaiting answers.
+- **Nextcloud Assistant**: chat sessions, text and voice messages, and requesting answers.
 - **AI tasks** of the server's task processing.
 
-The tool `rainmaker-cli` covers most of this, but neither the unified search nor Nextcloud Assistant nor AI tasks.
+The tool `rainmaker-cli` covers most of this, but not the unified search, Nextcloud Assistant and AI tasks, for example.
 
 The library keeps no state between calls and needs no synchronization engine, so it suits a single action in Shortcuts as well as an app which keeps its own copy of an account's data.
 For further information, see [the documentation which is built from the source code and deployed to GitHub Pages](https://i2h3.github.io/rainmaker/).
@@ -69,11 +69,11 @@ swift run rainmaker-cli --help
 - Without `force`, nothing is overwritten or deleted. A file which already exists and a folder which is not empty are refused.
 - With `force`, **everything in the destination which the source does not contain is deleted** when a folder is transferred, and a file which changed is overwritten, unless the one in the destination is newer. This is why the commands demand a `--destination` along with `--force`.
 - When somebody else changes, deletes or adds a file on the server while it is being uploaded with `force`, it stays as they left it and the upload ends with an error. Another upload keeps their version without an error when it is newer, and overwrites it otherwise.
-- A single file never takes the place of a folder of the same name, also with `force`.
+- A single file never takes the place of a folder of the same name, not even with `force`.
 - A symbolic link stands for what it leads to. An upload of a folder leaves out broken links and links to other folders, and keeps what the server has in their place. A download follows links in the destination and deletes nothing behind them. A destination which is a link itself stands for the folder it leads to, so with `force`, everything else in there is deleted.
-- A folder with names the local volume takes for the same one, such as `Photo.jpg` and `photo.jpg` on most Macs, is not downloaded.
+- A folder which holds names the local volume treats as the same, such as `Photo.jpg` and `photo.jpg` on most Macs, is not downloaded.
 - An upload sends only regular files. A pipe, a socket or a device is refused as the source and left out of a folder, and a file which cannot be read ends the upload before the server's version of it changes.
-- A file dated before 2 January 1970 gets the upload time on the server, whose copy counts as newer from then on. A changed version which keeps such a date, as every file of a Nix store does, is therefore not uploaded, also with `force` and without an error.
+- A file dated before 2 January 1970 gets the upload time on the server, whose copy counts as newer from then on. A changed version which keeps such a date, as every file of a Nix store does, is therefore not uploaded, not even with `force`, and no error says so.
 
 An upload which ends with a timeout, a lost connection, a cancellation or an unexpected status can leave open what the server holds: the new file, the old one or one which is cut off. The server may still finish the upload:
 

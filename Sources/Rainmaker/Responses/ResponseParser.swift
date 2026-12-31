@@ -33,19 +33,26 @@ enum ResponseParser {
 
     // MARK: - Private
 
+    ///
+    /// The path of a resource below `prefix`, before which the path of the server's own address may come.
+    ///
+    private static func path(of href: URL, below prefix: String) throws -> String {
+        let path = href.compatibilityPath(percentEncoded: false)
+
+        // Without a slash or the end after the prefix, it is the path of another account, such as `admin2` instead of `admin`.
+        guard let range = path.range(of: prefix), [nil, "/"].contains(path[range.upperBound...].unicodeScalars.first) else {
+            throw RainmakerError.responseDecodingFailed(reason: "href does not have expected prefix!")
+        }
+
+        return String(path[range.upperBound...])
+    }
+
     private static func parseItem(from response: Element, webDAVPathPrefix: String) throws -> Item {
         guard let hrefString = response.firstElement(forName: "d:href")?.stringValue, let href = URL(string: hrefString) else {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to get href.")
         }
 
-        // The path of the server's own address comes before the prefix.
-        let serverPath = href.compatibilityPath(percentEncoded: false)
-
-        guard let prefix = serverPath.range(of: webDAVPathPrefix) else {
-            throw RainmakerError.responseDecodingFailed(reason: "href does not have expected prefix!")
-        }
-
-        let path = String(serverPath[prefix.upperBound...])
+        let path = try path(of: href, below: webDAVPathPrefix)
 
         let propstats = response.elements(forName: "d:propstat")
 
@@ -136,7 +143,7 @@ enum ResponseParser {
 
         // MARK: isEncrypted
 
-        let isEncrypted = prop.firstElement(forName: "nc:is-encrypted")?.stringValue == "1"
+        let isEncrypted = isDirectory && prop.firstElement(forName: "nc:is-encrypted")?.stringValue == "1"
 
         // MARK: isFavorite
 
@@ -200,7 +207,7 @@ enum ResponseParser {
 
         let lock = parseLock(from: prop, fileId: fileId)
 
-        if size == nil || displayName == nil || ownerDisplayName == nil || permissions.count < permissionsString.count {
+        if size == nil || displayName == nil || ownerDisplayName == nil || permissionsString.isEmpty || permissions.count < permissionsString.count {
             logger.debug("Unusual item \(fileId) with size \(sizeValue), permissions \"\(permissionsString, privacy: .public)\", display name \"\(displayName ?? "")\", owner \"\(ownerId ?? "")\" and owner display name \"\(ownerDisplayName ?? "")\"")
         }
 
@@ -231,9 +238,10 @@ enum ResponseParser {
     }
 
     ///
-    /// Read the lock of an item, or `nil` when it is not locked or when the server leaves out what this kind of lock consists of.
+    /// Read the lock of an item, or `nil` when it is not locked or when the server leaves out the kind of the lock or its time.
     ///
     /// The server names an owner for the locks of users and clients only, and an editor for the locks of apps only.
+    /// Of a lock on another server it knows neither, only a display name.
     ///
     private static func parseLock(from prop: Element, fileId: Int) -> Lock? {
         guard prop.firstElement(forName: "nc:lock")?.stringValue == "1" else {
@@ -249,21 +257,21 @@ enum ResponseParser {
         let creation = Date(timeIntervalSince1970: time)
         let timeOut = lifetime > 0 ? creation.addingTimeInterval(lifetime) : nil
         let displayName = prop.firstElement(forName: "nc:lock-owner-displayname")?.stringValue
-        let owner = (prop.firstElement(forName: "nc:lock-owner")?.stringValue).map { User(id: $0, displayName: displayName ?? $0) }
+        let ownerId = prop.firstElement(forName: "nc:lock-owner")?.stringValue ?? ""
+        let owner = User(id: ownerId, displayName: displayName ?? ownerId)
+        let editor = prop.firstElement(forName: "nc:lock-owner-editor")?.stringValue
+
+        if ownerId.isEmpty, editor == nil {
+            logger.debug("Unusual item \(fileId) with a lock which names neither a user nor an app")
+        }
 
         switch prop.firstElement(forName: "nc:lock-owner-type")?.stringValue {
             case "0":
-                return owner.map { .user(owner: $0, time: creation, timeOut: timeOut) }
+                return .user(owner: owner, time: creation, timeOut: timeOut)
             case "1":
-                let editor = prop.firstElement(forName: "nc:lock-owner-editor")?.stringValue
-
-                if editor == nil {
-                    logger.debug("Unusual item \(fileId) locked by an app without a name")
-                }
-
                 return .app(editor: editor, name: displayName, time: creation, timeOut: timeOut)
             case "2":
-                return owner.map { .token(owner: $0, time: creation, timeOut: timeOut) }
+                return .token(owner: owner, time: creation, timeOut: timeOut)
             default:
                 return nil
         }
@@ -274,14 +282,7 @@ enum ResponseParser {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to get href.")
         }
 
-        // The path of the server's own address comes before the prefix.
-        let serverPath = href.compatibilityPath(percentEncoded: false)
-
-        guard let prefix = serverPath.range(of: trashbinPathPrefix) else {
-            throw RainmakerError.responseDecodingFailed(reason: "href does not have expected prefix!")
-        }
-
-        let path = String(serverPath[prefix.upperBound...])
+        let path = try path(of: href, below: trashbinPathPrefix)
 
         // The trash bin root itself is part of the listing. It carries no trash metadata and is skipped.
         if path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty {

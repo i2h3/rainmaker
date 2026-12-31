@@ -4,7 +4,7 @@ Use the features of the library in a terminal through the executable this packag
 
 ## Overview
 
-The package provides the executable product `rainmaker-cli`, which offers most features of the library as subcommands, but neither the unified search nor Nextcloud Assistant nor AI tasks.
+The package provides the executable product `rainmaker-cli`, which offers most features of the library as subcommands, but not the unified search, Nextcloud Assistant and AI tasks, for example.
 Run it from the package root directory through the Swift Package Manager:
 
 ```bash
