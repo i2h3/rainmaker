@@ -183,7 +183,7 @@ public final class Server: Sendable {
     // MARK: - Helpers
 
     ///
-    /// Helper method which ensures this object was setup up with a user name and password.
+    /// Helper method which ensures this object was set up with a user name and password.
     ///
     /// It is internal rather than private because the extensions of ``Server`` in other files, such as the notes features in `Server+Notes.swift`, guard their calls with it as well.
     ///
@@ -377,7 +377,7 @@ public final class Server: Sendable {
         let remoteItems: [Item] = try await enumerate(at: source, recursively: true)
         var remoteItemsByNames = [[String]: Item]()
 
-        // The server tells names apart which the local volume may take for the same one, so that one of the files would silently replace the other. Every volume of Apple's platforms does so for composed and decomposed letters, and that of a Mac usually does so for upper and lower case, too, and then for "ß" and "ss" as well.
+        // The server tells names apart which the local volume may treat as the same, so that one of the files would silently replace the other. Every volume of Apple's platforms does so for composed and decomposed letters, and that of a Mac usually does so for upper and lower case, too, and then for "ß" and "ss" as well.
         // shortcut: volumes in the formats Mac OS Extended and ExFAT keep "ß" and "ss" apart but are treated alike, the variants of Cyrillic letters from U+1C80 to U+1C88 are not recognized, nor are the invisible characters Mac OS Extended ignores (U+200C to U+200F, U+202A to U+202E, U+206A to U+206F and U+FEFF), and what goes through a symbolic link to a folder on another volume is compared like the rest, ask the volumes with a temporary file once that matters.
         let ignoresCase = (try? destination.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames) != true
         var takenNames = Set<[String]>()
@@ -620,8 +620,8 @@ public final class Server: Sendable {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to cast URLResponse to HTTPURLResponse.")
         }
 
-        // A missing parent collection makes the server respond with a conflict.
-        if response.status == .conflict {
+        // The server finds neither a missing parent collection nor one which is a file, while WebDAV itself asks for a conflict.
+        if response.status == .notFound || response.status == .conflict {
             throw RainmakerError.notFound
         }
 
@@ -949,6 +949,11 @@ public final class Server: Sendable {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to cast URLResponse to HTTPURLResponse.")
         }
 
+        // The server looks for the folder of the destination with every chunk. It answers the same way when the folder of the chunks is gone.
+        if response.status == .notFound {
+            throw RainmakerError.notFound
+        }
+
         // A chunk answers 201 Created, or 204 No Content when it replaces one of an earlier attempt.
         guard response.status == .created || response.status == .noContent else {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
@@ -992,11 +997,11 @@ public final class Server: Sendable {
         // Only these prove that the server refused to assemble the chunks, so that they are of no use any more.
         // It may still be reading them after any other one: a proxy answers with `408` or `504` when it does not want to wait any longer, and with `423` when it sent the request once more meanwhile, because the file is locked until it is assembled.
         // A `404` proves nothing either: the server answers with it when somebody else deleted the destination, but a proxy may do so at any time.
-        if [.badRequest, .forbidden, .conflict, .preconditionFailed].contains(response.status) {
+        if [.badRequest, .forbidden, .conflict, .preconditionFailed, .unsupportedMediaType].contains(response.status) {
             await cleanUp { try await self.deleteUploadTransfer(transfer) }
         }
 
-        // A missing parent collection makes the server respond with a conflict, as it does for a single request.
+        // A missing parent collection makes the server respond with a conflict.
         if response.status == .conflict {
             throw RainmakerError.notFound
         }
@@ -1101,7 +1106,7 @@ public final class Server: Sendable {
     ///
     /// Attach the credentials to `request`, if there are any.
     ///
-    /// The server answers refused credentials with a challenge, and `URLSession` then sends the same request once more by itself, which the server counts as another failed log in until it locks out every client behind the same internet address.
+    /// The server answers refused credentials with a challenge, and `URLSession` then sends the same request once more by itself, which the server counts as another failed login until it locks out every client behind the same internet address.
     /// A request which claims to come from a script gets a challenge `URLSession` does not know, and is sent only once.
     ///
     private func addCredentials(to request: inout URLRequest) {
@@ -1191,7 +1196,7 @@ extension Server: Serving {
     /// | Directory | Exists | Empty or absent | any | Download content of source directory into destination directory |
     /// | Directory | Exists | Not empty | `false` | Cancel with conflict error |
     /// | Directory | Exists | Not empty | `true` | Delete local items which are not present in the remote state or which are a file there and a directory here or the other way around, overwrite local files which differ from their remote counterparts unless they are newer, download files which are missing locally |
-    /// | Directory | Contains names the local volume takes for the same one | any | any | Cancel with conflict error |
+    /// | Directory | Contains names the local volume treats as the same | any | any | Cancel with conflict error |
     ///
     /// A forced download of a directory deletes everything in the destination which the source does not contain, so the destination should hold nothing but the copy.
     ///
@@ -1222,7 +1227,7 @@ extension Server: Serving {
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
     ///     - ``RainmakerError/notFound`` when the source does not exist on the server.
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a file is downloaded and an equally named file already exists in the destination directory while `force` is `false`, or an equally named directory in any case.
-    ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a directory is downloaded which contains names the local volume takes for the same one.
+    ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a directory is downloaded which contains names the local volume treats as the same.
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a file behind a symbolic link is in the way of a directory, or the other way around. Everything which does not need its place has arrived by then.
     ///     - ``RainmakerError/directoryNotEmpty`` when a directory is downloaded into a non-empty directory while `force` is `false`.
     ///     - The error of the file system when a local item which has to go cannot be deleted. Everything which does not need its place has arrived by then.
@@ -1276,10 +1281,10 @@ extension Server: Serving {
     /// The local modification date of an uploaded file is preserved on the server via the `X-OC-Mtime` header so that future synchronization runs can detect unchanged files.
     /// The server keeps it in whole seconds, so a remote file counts as unchanged when it is from the same second as the local file and has the same size.
     /// One from the same second with another size is overwritten, because nobody can tell which of the two is newer.
-    /// The header is omitted for a modification date up to 86400 seconds after the Unix epoch, which the server refuses, and for one which cannot be expressed as a whole number of seconds. The server records the upload time instead then. Its copy counts as newer from then on, so a changed version which keeps such a date, as every file of a Nix store does, is not uploaded any more, also with `force` and without an error.
+    /// The header is omitted for a modification date up to 86400 seconds after the Unix epoch, which the server refuses, and for one which cannot be expressed as a whole number of seconds. The server records the upload time instead then. Its copy counts as newer from then on, so a changed version which keeps such a date, as every file of a Nix store does, is not uploaded any more, not even with `force`, and no error says so.
     ///
     /// A symbolic link is uploaded under its own name as the file it leads to, and one given as the source may also lead to a directory.
-    /// In a directory, links to other directories and broken ones are left out, and what the server holds in their place stays there, also with `force`. The same goes for pipes, sockets and devices. With `force`, a directory takes the place of a remote file even when everything in it is left out.
+    /// In a directory, links to other directories and broken ones are left out, and what the server holds in their place stays there, even with `force`. The same goes for pipes, sockets and devices. With `force`, a directory takes the place of a remote file even when everything in it is left out.
     ///
     /// A file larger than `chunkSize` is not sent in a single request but as a sequence of chunks the server assembles once the last one has arrived, which keeps uploads of large files within the request size and time limits of the server and any reverse proxy in front of it.
     /// The chunks are staged in a folder below ``uploadsAddress`` and sent one after another. That folder is removed again when the upload fails or is cancelled before all of them have arrived, or when the server refuses to assemble them, unless somebody else deleted the file on the server meanwhile or the server cannot be reached any more. The upload ends after that, or after ten seconds without an answer, so wait for its end before uploading the same file again. When it took those ten seconds, the server may still remove the folder later, and with it the chunks of a new attempt, so give it the time an upload with an open outcome needs, as described below.
@@ -1304,14 +1309,14 @@ extension Server: Serving {
     ///
     /// - Throws:
     ///     - ``RainmakerError/credentialsRequired`` when no credentials are set.
-    ///     - ``RainmakerError/notFound`` when the local source does not exist, or when a directory is uploaded and the parent of the remote destination does not exist.
+    ///     - ``RainmakerError/notFound`` when the local source, the remote directory for a single file or the parent of the one for a directory does not exist.
     ///     - ``RainmakerError/enumeration(_:_:)`` when a directory in the source cannot be read. Nothing is uploaded, overwritten or deleted then.
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when an equally named remote item already exists in the place of an uploaded file while `force` is `false`, even if it appeared only during the upload.
     ///     - ``RainmakerError/fileAlreadyExists(_:)`` when a single file is uploaded and an equally named remote directory exists, whatever `force` is.
     ///     - ``RainmakerError/directoryNotEmpty`` when a directory is uploaded into a non-empty remote directory while `force` is `false`.
     ///     - ``RainmakerError/destinationChanged(_:)`` when somebody else changed, deleted or added a file on the server while its local counterpart was being uploaded and `force` is `true`.
     ///     - ``RainmakerError/sourceChanged(_:)`` when a file changed while it was being uploaded in chunks.
-    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `400` for a name the server refuses, see ``FileNaming``, `404` when a single file is uploaded into a remote directory which does not exist, or `507` when the account's quota is exhausted.
+    ///     - ``RainmakerError/unexpectedStatus(code:)`` for any other non-success response, such as `400` for a name the server refuses, see ``FileNaming``, or `507` when the account's quota is exhausted.
     ///     - `CocoaError` with the code `fileReadUnknown`, whose `filePath` names the file, when a file which has to be sent cannot be opened, or when the source is neither a file nor a directory but a pipe, a socket or a device. The server's version of the file stays as it is.
     ///     - `URLError` with the code `cancelled` or `CancellationError` when the calling task is cancelled.
     ///
@@ -2863,7 +2868,7 @@ extension Server: Serving {
     /// Send a request whose body carries only a token, shared by ``poll(_:)``, ``isWipeRequested()`` and ``confirmWipe()``.
     ///
     /// The token is sent as a form field, percent-encoded like a query item through `URLComponents.setEncodedQueryItems(_:)`, because the server reads the body as `application/x-www-form-urlencoded`.
-    /// The tokens the server hands out consist of letters and digits only, so the body is the same as before the encoding was added.
+    /// The tokens the server hands out consist of letters, digits and hyphens only, so the encoding does not change them.
     ///
     private func send(token: String, to endpoint: URL) async throws -> (Data, URLResponse) {
         logger.debug("Sending a token to \(endpoint.absoluteString)")
@@ -2905,7 +2910,9 @@ extension Server: Serving {
     ///     - `URLError` with the code `cancelled` when the calling task is cancelled during a request, or `CancellationError` when it is cancelled between two polls.
     ///
     public func awaitGrant(of flow: LoginFlow, interval: TimeInterval = 1, deadline: TimeInterval = 1200) async throws -> LoginResult {
+        ///
         /// The seconds of a clock which a change of the time on the device does not affect and which, unlike the system uptime, runs on while the device sleeps, as the lifetime of the flow does.
+        ///
         func now() -> TimeInterval {
             TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000
         }

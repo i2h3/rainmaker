@@ -8,6 +8,9 @@ import Foundation
 ///
 /// See the [files_lock](https://github.com/nextcloud/files_lock) server app for further information.
 ///
+/// An item in a federated share can be locked on the server it comes from.
+/// Then ``User/id`` of the owner is empty, and the display name ends with the host of that server, such as "Alice@cloud.example.com".
+///
 /// The enum is marked as nonexhaustive, so a later minor version can add cases, and a switch in another package needs `@unknown default`.
 ///
 @nonexhaustive

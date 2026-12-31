@@ -251,6 +251,21 @@ import Testing
         #expect(remote.paths == ["/Backup/", "/Backup/Report.pdf/", "/Backup/Report.pdf/Thesis.txt"])
     }
 
+    @Test("A file cannot be uploaded into a folder which does not exist or is a file", arguments: [404, 409])
+    func missingFolder(status: Int) async throws {
+        let folder = try makeFolder(["Plan.txt": "local"])
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        let server = makeServer(session: MockRequesting { (Data(), $0.httpMethod == "PUT" ? status : 404, nil) })
+
+        await #expect(throws: RainmakerError.notFound) {
+            try await server.upload(folder.appendingPathComponent("Plan.txt"), to: "/Missing")
+        }
+    }
+
     @Test("An upload never undoes what somebody else does on the server after the lookup, not even with force", arguments: [(nil, "theirs", false), (nil, "theirs", true), ("older", "theirs", true), ("older", nil, true)] as [(String?, String?, Bool)])
     func interveningChange(textAtLookup: String?, textAtUpload: String?, force: Bool) async throws {
         let folder = try makeFolder(["Plan.txt": "local"])

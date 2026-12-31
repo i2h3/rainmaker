@@ -50,13 +50,16 @@ import Testing
 
     @Test("Completes The Addresses")
     func results() async throws {
-        let mock = MockRequesting(string: answer(entries: #"[{"thumbnailUrl":"https:\/\/cloud.example.com:8443\/nextcloud\/core\/preview?x=32&y=32&fileId=72","title":"Readme.md","subline":"in Templates","resourceUrl":"https:\/\/cloud.example.com:8443\/nextcloud\/f\/72","icon":"\/nextcloud\/text.svg","rounded":false,"attributes":{"fileId":"72","path":"\/Templates\/Readme.md"}},{"thumbnailUrl":"\/nextcloud\/apps\/mail\/api\/avatars\/image\/jane@example.com","title":"admin","subline":"","resourceUrl":"\/nextcloud\/f\/72","icon":"icon-comment","rounded":true,"attributes":[]},{"thumbnailUrl":"","title":"Nowhere","subline":"","resourceUrl":"","icon":"","rounded":false,"attributes":[]}]"#))
+        let mock = MockRequesting(string: answer(entries: #"[{"thumbnailUrl":"https:\/\/cloud.example.com:8443\/nextcloud\/core\/preview?x=32&y=32&fileId=72","title":"Readme.md","subline":"in Templates","resourceUrl":"https:\/\/cloud.example.com:8443\/nextcloud\/f\/72","icon":"\/nextcloud\/text.svg","rounded":false,"attributes":{"fileId":"72","path":"\/Templates\/Readme.md"}},{"thumbnailUrl":"\/nextcloud\/apps\/mail\/api\/avatars\/image\/jane@example.com","title":"admin","subline":"","resourceUrl":"\/nextcloud\/f\/72","icon":"icon-comment","rounded":true,"attributes":[]},{"thumbnailUrl":"","title":"Message","subline":"","resourceUrl":"\/nextcloud\/call\/n3xtc10ud#message_12","icon":"","rounded":false,"attributes":[]},{"thumbnailUrl":"","title":"Encoded","subline":"","resourceUrl":"\/nextcloud\/apps\/collectives\/Our%20Team","icon":"","rounded":false,"attributes":[]},{"thumbnailUrl":"","title":"Not encoded","subline":"","resourceUrl":"\/nextcloud\/apps\/collectives\/Our Team","icon":"","rounded":false,"attributes":[]},{"thumbnailUrl":"","title":"Nowhere","subline":"","resourceUrl":"","icon":"","rounded":false,"attributes":[]}]"#))
         let results = try await makeServer(session: mock).search("readme", in: "files")
 
         #expect(mock.requests.first?.url?.query == "term=readme&limit=25")
         #expect(results == [
             SearchResult(title: "Readme.md", subtitle: "in Templates", address: URL(string: "https://cloud.example.com:8443/nextcloud/f/72"), thumbnail: URL(string: "https://cloud.example.com:8443/nextcloud/core/preview?x=32&y=32&fileId=72"), attributes: ["fileId": "72", "path": "/Templates/Readme.md"]),
             SearchResult(title: "admin", address: URL(string: "https://cloud.example.com:8443/nextcloud/f/72"), thumbnail: URL(string: "https://cloud.example.com:8443/nextcloud/apps/mail/api/avatars/image/jane@example.com")),
+            SearchResult(title: "Message", address: URL(string: "https://cloud.example.com:8443/nextcloud/call/n3xtc10ud#message_12")),
+            SearchResult(title: "Encoded", address: URL(string: "https://cloud.example.com:8443/nextcloud/apps/collectives/Our%20Team")),
+            SearchResult(title: "Not encoded", address: URL(string: "https://cloud.example.com:8443/nextcloud/apps/collectives/Our%20Team")),
             SearchResult(title: "Nowhere"),
         ])
     }

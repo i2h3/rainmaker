@@ -96,7 +96,8 @@ import Testing
 
     @Test("Compares Bytes Rather Than Letters", arguments: [
         (FileNaming(forbiddenNames: ["caf\u{E9}"]), "Caf\u{E9}", .forbiddenName("caf\u{E9}")),
-        (FileNaming(forbiddenNames: ["caf\u{E9}"]), "Cafe\u{301}", nil),
+        (FileNaming(forbiddenNames: ["caf\u{E9}"]), "Cafe\u{301}", .forbiddenName("caf\u{E9}")),
+        (FileNaming(forbiddenNames: ["cafe\u{301}"]), "Caf\u{E9}", nil),
         (FileNaming(forbiddenBasenames: ["caf\u{E9}"]), "Cafe\u{301}.txt", nil),
         (FileNaming(forbiddenExtensions: ["\u{E9}"]), "Cafe\u{301}", nil),
         (FileNaming(forbiddenCharacters: ["\u{E9}"]), "Cafe\u{301}", nil),
@@ -108,6 +109,21 @@ import Testing
     func comparison(naming: FileNaming, name: String, expected: FileNameViolation?) {
         // The description is compared scalar by scalar, because the violations themselves compare their entries by canonical equivalence.
         #expect(Array(String(describing: naming.violation(for: name)).unicodeScalars) == Array(String(describing: expected).unicodeScalars))
+    }
+
+    @Test("Finds The Rule The Server Checks First", arguments: [
+        (String(repeating: " ", count: 251), .empty),
+        (String(repeating: "a", count: 250) + ".part", .tooLong),
+        ("con", .forbiddenName("con")),
+        ("con.part", .forbiddenBasename("con")),
+        (".con.part", .forbiddenBasename(".con")),
+        ("a<\u{1}.part", .forbiddenExtension(".part")),
+        ("a<\u{1}", .controlCharacter),
+    ] as [(String, FileNameViolation)])
+    func order(name: String, expected: FileNameViolation) {
+        let naming = FileNaming(forbiddenNames: ["con"], forbiddenBasenames: ["con", ".con"], forbiddenCharacters: ["<"], forbiddenExtensions: [".part"])
+
+        #expect(naming.violation(for: name) == expected)
     }
 
     @Test("Empty Entries Match Every Name", arguments: [

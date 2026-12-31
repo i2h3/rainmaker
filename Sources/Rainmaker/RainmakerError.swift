@@ -51,7 +51,7 @@ public enum RainmakerError: Error, Equatable, CustomStringConvertible {
     ///
     /// A file transfer was attempted but the destination already exists and was not requested to be overwritten, or must not be overwritten in any case.
     ///
-    /// The latter applies to a directory in the place of a file, to a file in the place of a directory behind a symbolic link in the destination of a download, and to names in a directory to download which the local volume takes for the same one, such as `Photo.jpg` and `photo.jpg`.
+    /// The latter applies to a directory in the place of a file, to a file in the place of a directory behind a symbolic link in the destination of a download, and to names in a directory to download which the local volume treats as the same, such as `Photo.jpg` and `photo.jpg`.
     /// ``Server/createDirectory(_:)`` reports this as well when anything exists at the path already.
     /// Carries the location which is taken, which is a local one for a download and one on the server otherwise.
     ///

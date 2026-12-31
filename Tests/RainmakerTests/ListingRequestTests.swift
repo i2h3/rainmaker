@@ -127,9 +127,9 @@ import Testing
         #expect(item.name == path.replacingOccurrences(of: "/", with: ""))
     }
 
-    @Test("An encrypted folder is marked as such", arguments: [("1", true), ("0", false)])
-    func encryption(value: String, isEncrypted: Bool) async throws {
-        #expect(try await item(in: listing(name: "Secret/", properties: "<nc:is-encrypted>\(value)</nc:is-encrypted>")).isEncrypted == isEncrypted)
+    @Test("An encrypted folder is marked as such, but never a file", arguments: [("Secret/", "1", true), ("Secret/", "0", false), ("Secret.md", "1", false)])
+    func encryption(name: String, value: String, isEncrypted: Bool) async throws {
+        #expect(try await item(in: listing(name: name, properties: "<nc:is-encrypted>\(value)</nc:is-encrypted>")).isEncrypted == isEncrypted)
     }
 
     @Test("An item tells about its comments")
@@ -146,6 +146,21 @@ import Testing
         let session = MockRequesting(string: multistatus([multistatusItem(root), multistatusItem(root + "Readme.md")]), statusCode: 207)
         let items: [Item] = try await makeServer(session: session, subfolder: subfolder, user: user).enumerate(at: "/", recursively: false)
         #expect(items.map(\.path) == ["/Readme.md"])
+    }
+
+    @Test("An item of another account is refused, also when its identifier begins with that of the account")
+    func otherAccount() async {
+        let session = MockRequesting(string: multistatus([multistatusItem("/remote.php/dav/files/admin2/Readme.md")]), statusCode: 207)
+
+        await #expect {
+            let _: [Item] = try await makeServer(session: session).enumerate(at: "/", recursively: false)
+        } throws: { error in
+            guard case RainmakerError.responseDecodingFailed = error else {
+                return false
+            }
+
+            return true
+        }
     }
 
     @Test("The path of a deleted item is relative to the trash bin of the account", arguments: roots)
@@ -179,6 +194,12 @@ import Testing
     func tokenLock() async throws {
         let properties = "<nc:lock>1</nc:lock><nc:lock-owner>alice</nc:lock-owner><nc:lock-owner-displayname>Alice (Desktop client)</nc:lock-owner-displayname><nc:lock-owner-type>2</nc:lock-owner-type><nc:lock-time>1700000000</nc:lock-time><nc:lock-timeout>1800</nc:lock-timeout>"
         #expect(try await item(in: listing(name: "Locked.md", properties: properties)).lock == .token(owner: User(id: "alice", displayName: "Alice (Desktop client)"), time: Date(timeIntervalSince1970: 1_700_000_000), timeOut: Date(timeIntervalSince1970: 1_700_001_800)))
+    }
+
+    @Test("An item stays locked when another server does not tell the identifier of the owner", arguments: [("0", Lock.user), ("2", Lock.token)])
+    func remoteLock(type: String, lock: @Sendable (User, Date, Date?) -> Lock) async throws {
+        let properties = "<nc:lock>1</nc:lock><nc:lock-owner></nc:lock-owner><nc:lock-owner-displayname>Alice@cloud.example.com</nc:lock-owner-displayname><nc:lock-owner-type>\(type)</nc:lock-owner-type><nc:lock-time>1700000000</nc:lock-time><nc:lock-timeout>1800</nc:lock-timeout>"
+        #expect(try await item(in: listing(name: "Locked.md", properties: properties)).lock == lock(User(id: "", displayName: "Alice@cloud.example.com"), Date(timeIntervalSince1970: 1_700_000_000), Date(timeIntervalSince1970: 1_700_001_800)))
     }
 
     @Test("A lock without a lifetime has no end", arguments: ["0", "-1"])

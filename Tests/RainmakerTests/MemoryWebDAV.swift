@@ -7,7 +7,7 @@ import Foundation
 /// The files of an account on a WebDAV server in memory, which carries out every change it confirms.
 ///
 /// A test hands ``answer(to:)`` to a ``MockRequesting`` as its responder and can then check what a transfer left on the server, not only which requests it sent.
-/// The answers are those of Nextcloud where the transfers of ``Server`` depend on them: `405` for a folder which exists already, `409` for a missing parent and for a file in the place of a folder, and `412` for a file which must not be replaced, or not any more because it changed or is gone.
+/// The answers are those of Nextcloud where the transfers of ``Server`` depend on them: `405` for a folder which exists already, `404` for a file and `409` for a folder whose parent is missing, and `412` for a file which must not be replaced, or not any more because it changed or is gone.
 ///
 final class MemoryWebDAV: @unchecked Sendable {
     ///
@@ -106,8 +106,8 @@ final class MemoryWebDAV: @unchecked Sendable {
                     items[names] = (nil, Date())
                     return (Data(), 201, nil)
                 case "PUT":
-                    guard hasParent, item == nil || item?.content != nil else {
-                        return (Data(), 409, nil)
+                    guard hasParent else {
+                        return (Data(), 404, nil)
                     }
 
                     let replacedTag = request.value(forHTTPHeaderField: "If-Match")

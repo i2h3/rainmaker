@@ -23,11 +23,12 @@ import Testing
         let user = try await server.currentUser()
         #expect(user.id == "bob")
 
-        // The path the server answers with names the account by its identifier, so the item is only read when both are the same.
+        // The server repeats the address it was asked for, which tells that the request named the account by its identifier.
         let root = try await makeServer(user: "bob@example.com", userId: user.id, password: password, serverVersion: serverVersion).info("/")
         #expect(root.path == "/")
+        #expect(root.href.lastPathComponent == "bob")
 
-        // Nextcloud 32 to 34 also look up an account of their own by its email address, so that the login name happens to lead to its files. Neither older nor newer releases do.
+        // Some releases also look up an account of their own by its email address, so that the login name happens to lead to its files.
         if [.v32_0_11, .v33_0_5, .v34_0_0].contains(serverVersion) {
             #expect(try await server.info("/").path == "/")
         } else {

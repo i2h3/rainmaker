@@ -77,7 +77,10 @@ public struct Item: Model, Hashable, Identifiable, CustomStringConvertible, Cust
     public let isDirectory: Bool
 
     ///
-    /// Whether the item is end-to-end encrypted or not.
+    /// Whether the item is an end-to-end encrypted folder.
+    ///
+    /// It is always `false` for a file, which is encrypted when one of the folders it lies in is, and for every item on a server without the end-to-end encryption app.
+    /// The server refuses to list such a folder and to change anything in it, because this library does not support the encryption. ``Server`` then throws ``RainmakerError/unexpectedStatus(code:)`` with `403`. This also ends the recursive listing and the transfer of a folder which contains one.
     ///
     public let isEncrypted: Bool
 
