@@ -171,10 +171,8 @@ import Testing
         }
 
         // Just above the smallest chunk size the library sends, so the file is split into one full chunk and one short one.
-        // The folder the chunks are staged in is named after the file's size and modification date, so the latter is pinned to keep the recorded requests replayable.
         let file = source.appendingCompatibility(component: "Chunked.bin")
         try Data(count: Server.minimumChunkSize + 4096).write(to: file)
-        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)], ofItemAtPath: file.compatibilityPath())
 
         await #expect(throws: Never.self) {
             try await server.upload(file, to: "/", force: false, chunkSize: Server.minimumChunkSize)

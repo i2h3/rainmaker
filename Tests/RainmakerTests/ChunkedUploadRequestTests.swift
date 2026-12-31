@@ -8,7 +8,7 @@ import Testing
 ///
 /// About how ``Server/upload(_:to:force:chunkSize:)`` splits a large file into chunks and drives the server's chunked upload protocol with them.
 ///
-/// These tests deliberately do not use the fixture tree: ``FixtureLocator`` keys fixtures by HTTP method and URL path only and ``URLTestSession`` never looks at the bytes of an upload, so a replayed test can neither prove that a file was split correctly nor that the headers a server needs were sent. A capturing ``MockRequesting`` is used instead, which also makes it possible to answer the way a live baseline cannot be made to, such as with a transfer folder left behind by an earlier attempt or with an exhausted quota.
+/// These tests deliberately do not use the fixture tree: ``FixtureLocator`` keys fixtures by HTTP method and URL path only and ``URLTestSession`` never looks at the bytes of an upload, so a replayed test can neither prove that a file was split correctly nor that the headers a server needs were sent. A capturing ``MockRequesting`` is used instead, which also makes it possible to answer the way a live baseline cannot be made to, such as with an exhausted quota or without saying whether it assembled the chunks.
 ///
 @Suite("Chunked Upload Requests") struct ChunkedUploadRequestTests {
     ///
@@ -45,7 +45,7 @@ import Testing
     let serverAddress = URL(string: "http://localhost/")!
 
     ///
-    /// The modification date every test file is pinned to, so that the name of the transfer folder is known in advance.
+    /// The modification date every test file is pinned to, so that the date the server is asked to keep is known in advance.
     ///
     let modification = Date(timeIntervalSince1970: 1_700_000_000)
 
@@ -142,12 +142,12 @@ import Testing
         try await server.upload(file.url, to: "/Documents", force: false, chunkSize: Server.minimumChunkSize)
 
         let requests = session.requests
-        let transfer = "/remote.php/dav/uploads/admin/" + Server.uploadTransferName(for: "/Documents/Large.bin", size: Int64(size), modification: modification)
+        let transfer = try #require(path(of: requests[1]))
         let destination = server.webDAVAddress.appendingCompatibility(path: "/Documents/Large.bin").absoluteString
 
         #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "PUT", "MOVE"])
         #expect(path(of: requests[0]) == "/remote.php/dav/files/admin/Documents/Large.bin")
-        #expect(path(of: requests[1]) == transfer)
+        #expect(transfer.hasPrefix("/remote.php/dav/uploads/admin/"))
         #expect(path(of: requests[2]) == transfer + "/1")
         #expect(path(of: requests[3]) == transfer + "/2")
         #expect(path(of: requests[4]) == transfer + "/3")
@@ -308,46 +308,71 @@ import Testing
 
     // MARK: - Transfer Folder
 
-    @Test("Transfer Folder Name Is Deterministic")
-    func transferName() {
-        let name = Server.uploadTransferName(for: "/Documents/Large.bin", size: 42, modification: modification)
-
-        #expect(name.count == 32)
-        #expect(name.allSatisfy { $0.isHexDigit && $0.isUppercase == false })
-        #expect(Server.uploadTransferName(for: "/Documents/Large.bin", size: 42, modification: modification) == name)
-
-        // Any change to the file or its destination names a different folder, so chunks of different versions never meet.
-        #expect(Server.uploadTransferName(for: "/Documents/Large.bin", size: 43, modification: modification) != name)
-        #expect(Server.uploadTransferName(for: "/Documents/Large.bin", size: 42, modification: nil) != name)
-        #expect(Server.uploadTransferName(for: "/Documents/Other.bin", size: 42, modification: modification) != name)
-    }
-
-    @Test("Leftover Transfer Folder Is Replaced")
-    func existingTransfer() async throws {
+    @Test("Every Attempt Stages Its Chunks In A Folder Of Its Own")
+    func repeatedUpload() async throws {
         let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
 
         defer {
             try? FileManager.default.removeItem(at: file.directory)
         }
 
-        // The first attempt to create the folder finds one left behind by an interrupted upload.
-        let creations = Counter()
+        // The server does not say whether it assembled the chunks of the first attempt, so it may still be reading them.
+        let moves = Counter()
         let session = MockRequesting { request in
-            if request.httpMethod == "MKCOL", creations.next() == 1 {
-                return (Data(), 405, nil)
+            if request.httpMethod == "MOVE", moves.next() == 1 {
+                throw URLError(.timedOut)
             }
 
             return Self.defaultAnswer(for: request)
         }
 
+        let server = makeServer(session: session)
+
+        await #expect(throws: URLError(.timedOut)) {
+            try await server.upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
+        }
+
+        try await server.upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
+
+        // Both attempts send the same version of the file to the same place, but the second one never touches the chunks of the first.
+        let requests = session.requests
+        #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE", "PROPFIND", "MKCOL", "PUT", "PUT", "MOVE"])
+
+        let first = try #require(path(of: requests[1]))
+        let second = try #require(path(of: requests[6]))
+        #expect(first != second)
+        #expect(requests[7...].compactMap(path(of:)) == [second + "/1", second + "/2", second + "/.file"])
+    }
+
+    @Test("Folder Which A Proxy Asked For Twice Is Used")
+    func repeatedCreation() async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        let session = MockRequesting { $0.httpMethod == "MKCOL" ? (Data(), 405, nil) : Self.defaultAnswer(for: $0) }
         try await makeServer(session: session).upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
 
-        let requests = session.requests
-        #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "DELETE", "MKCOL", "PUT", "PUT", "MOVE"])
+        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE"])
+    }
 
-        // It is the leftover folder which is removed, not the destination.
-        #expect(requests[2].url == requests[1].url)
-        #expect(requests[3].url == requests[1].url)
+    @Test("Refused Folder Ends The Upload")
+    func refusedCreation() async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        let session = MockRequesting { $0.httpMethod == "MKCOL" ? (Data(), 503, nil) : Self.defaultAnswer(for: $0) }
+
+        await #expect(throws: RainmakerError.unexpectedStatus(code: 503)) {
+            try await makeServer(session: session).upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
+        }
+
+        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL"])
     }
 
     // MARK: - Failures
@@ -373,7 +398,7 @@ import Testing
             try await makeServer(session: session).upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
         }
 
-        // Nothing is assembled, and the folder is removed rather than left to occupy the quota until the server expires it.
+        // Nothing is assembled, and the folder is removed rather than left to occupy storage until the server expires it.
         let requests = session.requests
         #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "DELETE"])
         #expect(requests.last?.url == requests[1].url)
@@ -404,7 +429,7 @@ import Testing
 
         #expect(error?.code == .cancelled)
 
-        // The removal has been answered by the time the upload ends, because another attempt uses the same folder.
+        // The removal has been answered by the time the upload ends, because the process may end with it.
         let requests = session.answering.requests
         #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "DELETE"])
         #expect(requests.last?.url == requests[1].url)

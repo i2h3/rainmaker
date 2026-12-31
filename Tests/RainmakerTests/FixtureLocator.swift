@@ -34,11 +34,14 @@ struct FixtureLocator {
     /// The directory holding the fixtures of one specific request issued during a test.
     ///
     /// The request method and its decoded URL path are appended so that every distinct request maps to its own directory, mirroring the structure of the remote server.
+    /// Only the folder in which an upload stages its chunks is always called `transfer` there, because ``Server/upload(_:to:force:chunkSize:)`` gives it a random name.
     ///
     func requestDirectory(in testDirectory: URL, method: String, url: URL) -> URL {
-        testDirectory
+        let path = url.compatibilityPath(percentEncoded: false).replacingOccurrences(of: "(/dav/uploads/[^/]+/)[^/]+", with: "$1transfer", options: .regularExpression)
+
+        return testDirectory
             .appendingCompatibility(component: method)
-            .appendingCompatibility(path: url.compatibilityPath(percentEncoded: false))
+            .appendingCompatibility(path: path)
     }
 
     ///

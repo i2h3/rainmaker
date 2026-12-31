@@ -8,7 +8,7 @@ extension Data {
     ///
     /// The SHA-256 digest of this data as a lowercase hexadecimal string of 64 characters.
     ///
-    /// ``Server`` derives the name of the folder a chunked upload is staged in from this, so that the same file uploaded to the same place is always staged in the same folder.
+    /// ``Server/draftName(for:size:modification:)`` derives the name of a draft from this, so that the same version of a file sent into the same conversation always gets the same name.
     /// It lives here rather than inline so that the derivation cannot drift between the places which need it, and it is deliberately not the general purpose hashing `Hasher` offers, whose results change from one process to the next.
     ///
     var sha256HexString: String {
