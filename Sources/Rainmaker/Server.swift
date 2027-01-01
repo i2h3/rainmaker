@@ -474,8 +474,9 @@ public final class Server: Sendable {
         let destination = exists ? destination.resolvingSymlinksInPath() : destination
 
         // Whether a local file with the given attributes is the same version or a newer one, which even a forced download keeps.
+        // One from the same second is also kept when the server delivers an empty file, because that can be the same version, see ``upload(_:to:force:chunkSize:)``.
         func isKept(_ attributes: [FileAttributeKey: Any]) -> Bool {
-            lead(of: remoteItem, over: attributes).map { $0 <= 0 } ?? false
+            lead(of: remoteItem, over: attributes).map { $0 <= 0 } ?? (remoteItem.size == 0)
         }
 
         if force == false {
@@ -666,7 +667,7 @@ public final class Server: Sendable {
     ///
     /// Returns by how many seconds the version of a file on the server is newer than the local one, which is negative when it is older and `0` when both are the same version.
     ///
-    /// ``downloadFile(_:to:force:remoteItem:)`` and ``uploadFile(_:to:force:chunkSize:)`` skip a file when its destination holds the same version or a newer one, and transfer it in every other case.
+    /// ``downloadFile(_:to:force:remoteItem:)`` and ``uploadFile(_:to:force:chunkSize:)`` skip a file when its destination holds the same version or a newer one, and transfer it in every other case, except that a download does not replace a local file with an empty one from the same second.
     /// The server keeps modification dates in whole seconds, so the fraction of the local one does not count. A file changed twice within a second is only told apart by its size.
     ///
     /// - Parameters:
@@ -1230,6 +1231,7 @@ extension Server: Serving {
     /// A downloaded file gets the modification date it has on the server so that future synchronization runs can detect unchanged files.
     /// The server keeps it in whole seconds, so a local file counts as unchanged when it is from the same second as the remote file and has the same size.
     /// One from the same second with another size is overwritten, because nobody can tell which of the two is newer.
+    /// Only an empty remote file does not overwrite it, because some servers deliver a large file empty, see ``upload(_:to:force:chunkSize:)``.
     /// A newer local file is kept even when it was saved only while its remote counterpart was being downloaded.
     ///
     /// A symbolic link in the destination stands for what it leads to: a file replaces the one the link leads to, and the content of a directory goes into the directory the link leads to, in which nothing is deleted.
