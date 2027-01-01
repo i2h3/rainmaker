@@ -12,7 +12,7 @@ extension FileManager {
     ///
     /// - Parameters:
     ///     - payload: The temporary file the session left the payload in.
-    ///     - destination: The local location of the file, in a folder which exists.
+    ///     - destination: The local location of the file, in a folder which exists. A symbolic link stands for the file it leads to.
     ///     - force: Whether to replace a file which exists at the destination.
     ///     - isKept: Whether a file with the given attributes stays at the destination although `force` is set. By default, none does.
     ///
@@ -22,7 +22,10 @@ extension FileManager {
     ///
     @discardableResult func placeDownload(_ payload: URL, at destination: URL, force: Bool, unless isKept: ([FileAttributeKey: Any]) -> Bool = { _ in false }) throws -> Bool {
         let path = destination.compatibilityPath(percentEncoded: false)
-        let stagingLocation = destination.downloadStagingLocation()
+
+        // The file a symbolic link leads to can be on another volume than the link, so the payload is staged next to that file.
+        let target = fileExists(atPath: path) ? destination.resolvingSymlinksInPath() : destination
+        let stagingLocation = target.downloadStagingLocation()
 
         // Registered before the move so that a move which fails after having written part of the payload does not leak it either.
         // Removal silently does nothing once the staged payload has been consumed or was never created in the first place.
@@ -41,12 +44,12 @@ extension FileManager {
         try assertNotDirectory(at: destination)
 
         if fileExists(atPath: path) {
-            if try isKept(attributesOfItem(atPath: path)) {
+            if try isKept(attributesOfItem(atPath: target.compatibilityPath(percentEncoded: false))) {
                 return false
             }
 
             // Replacing keeps the existing file intact until the new content is completely in place, unlike deleting it first and moving the replacement afterwards.
-            _ = try replaceItemAt(destination, withItemAt: stagingLocation)
+            _ = try replaceItemAt(target, withItemAt: stagingLocation)
             return true
         }
 
