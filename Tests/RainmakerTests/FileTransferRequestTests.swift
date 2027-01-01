@@ -231,6 +231,24 @@ import Testing
         #expect(try self.text(of: file) == (isReplaced ? "cloud" : text))
     }
 
+    @Test("A forced download replaces a file with an empty one only when that is newer, because some servers deliver a large file empty", arguments: [(1_600_000_000, false), (1_600_000_001, true)])
+    func emptyRemoteFile(remoteModification: TimeInterval, isReplaced: Bool) async throws {
+        let folder = try makeFolder(["Film.mov": "local"])
+        let file = folder.appendingPathComponent("Film.mov")
+        try setModification(of: file, to: 1_600_000_000.75)
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        let remote = MemoryWebDAV([])
+        remote.write("", to: "/Film.mov", modification: Date(timeIntervalSince1970: remoteModification))
+
+        try await makeServer(session: MockRequesting(responder: remote.answer)).download("/Film.mov", to: folder, force: true)
+
+        #expect(try text(of: file) == (isReplaced ? "" : "local"))
+    }
+
     // MARK: - Uploads
 
     @Test("An upload never replaces a folder with the name of the file", arguments: [false, true])
