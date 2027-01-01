@@ -32,9 +32,20 @@ final class Element {
     }
 
     ///
-    /// The text of the element exactly as sent, because white space at either end can belong to the name of a file, or `nil` when there is none.
+    /// The text of the element without the white space around it, or `nil` when nothing else is left.
     ///
     var stringValue: String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    ///
+    /// The text of the element exactly as sent, or `nil` when there is none.
+    ///
+    /// Only the names and the former paths of files are read from this, because white space at either end can belong to them.
+    /// The server percent-encodes it in `d:href`, so ``stringValue`` is right for that and for everything else.
+    ///
+    var exactValue: String? {
         text.isEmpty ? nil : text
     }
 }
