@@ -546,14 +546,7 @@ public final class Server: Sendable {
         }
 
         // Determine the current remote state to decide on conflicts and skipping.
-        let remoteItem: Item?
-
-        do {
-            remoteItem = try await info(remoteFilePath)
-        } catch RainmakerError.notFound {
-            remoteItem = nil
-        }
-
+        let remoteItem = try await existingItem(at: remoteFilePath)
         let remoteAddress = webDAVAddress.appendingCompatibility(path: remoteFilePath)
 
         if let remoteItem {
@@ -591,6 +584,12 @@ public final class Server: Sendable {
         if size > effectiveChunkSize {
             do {
                 try await uploadFileChunked(source, to: remoteFilePath, replacing: remoteItem, size: size, chunkSize: effectiveChunkSize, modification: localModification)
+
+                // Nextcloud 31 from 31.0.8 on, and 32 to 34 before 32.0.15, 33.0.9 and 34.0.4, can take the `Content-Length: 0` of the last request for the size of a new file when it keeps its files in an object storage, and delivers an empty file from then on. It records the right size when that file is replaced.
+                // shortcut: a `404` counts as a file which somebody else has moved or deleted, although a replica of the server's database which lags behind can cause one as well, look again after a pause when that is ever reported.
+                if remoteItem == nil, let emptyItem = try await existingItem(at: remoteFilePath), emptyItem.size == 0 {
+                    try await uploadFileChunked(source, to: remoteFilePath, replacing: emptyItem, size: size, chunkSize: effectiveChunkSize, modification: localModification)
+                }
             } catch RainmakerError.destinationChanged {
                 try await handleRefusal()
             }
@@ -632,6 +631,17 @@ public final class Server: Sendable {
 
         guard response.status == .created || response.status == .noContent else {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
+        }
+    }
+
+    ///
+    /// Returns what the server holds at the given path, or `nil` when there is nothing, which is no error for ``uploadFile(_:to:force:chunkSize:)`` as it is for the callers of ``info(_:)``.
+    ///
+    private func existingItem(at remotePath: String) async throws -> Item? {
+        do {
+            return try await info(remotePath)
+        } catch RainmakerError.notFound {
+            return nil
         }
     }
 
@@ -814,7 +824,9 @@ public final class Server: Sendable {
     /// The folder has a random name, so that a new attempt never meets the chunks of the last one. The server may still be assembling them, and removing them then can leave a file behind which is cut off. The name also has to be unique on the whole server, because one backed by an object storage keeps track of an upload by the name of its folder alone, for all accounts together.
     /// The price is that no later attempt removes a folder which was left behind, be it because the connection was lost or because the outcome is open. It stays until the server discards it.
     ///
-    /// Every request names the final destination in its `Destination` header, which is what makes a server backed by an object storage stream the chunks straight into their final place, and the total size in `OC-Total-Length`, which a server keeping its files locally checks against the assembled size before it puts the file in place and which lets both reject a file exceeding the quota before the first chunk is stored.
+    /// Every request names the destination of a new file in its `Destination` header, which is what makes a server backed by an object storage stream the chunks there instead of assembling them.
+    /// An existing file is only named along with an empty chunk, which is sent in advance, and in the final move, because such a server would write the chunks straight into it. The old version would be listed with a wrong size before all of them have arrived, and Nextcloud 31 and 32, 33 before 33.0.11, 34 before 34.0.6 and 35 before 35.0.3 would leave a file behind which nobody can read when they encrypt their files.
+    /// Every chunk and the final move also name the total size in `OC-Total-Length`. A server which assembles the chunks compares it with the quota as soon as one of them names the destination, and with the assembled size before it puts the file in place.
     ///
     /// The file is checked for changes once every chunk has been read, because a file which changed underneath the transfer would be assembled from chunks of two different versions. Such a transfer is abandoned with ``RainmakerError/sourceChanged(_:)`` rather than finalized.
     ///
@@ -826,7 +838,8 @@ public final class Server: Sendable {
         let transfer = uploadsAddress.appendingCompatibility(path: UUID().uuidString, directoryHint: .notDirectory)
         logger.debug("Uploading \(size) bytes in chunks of \(chunkSize) bytes via \"\(transfer.absoluteString)\"...")
 
-        try await createUploadTransfer(at: transfer, destination: destination)
+        let streamingDestination = remoteItem == nil ? destination : nil
+        try await createUploadTransfer(at: transfer, destination: streamingDestination)
 
         // Nothing is assembled yet when one of these steps fails, so the chunks can go. The last step is not among them, because it decides itself what a failure means for the chunks.
         do {
@@ -834,6 +847,22 @@ public final class Server: Sendable {
 
             defer {
                 try? handle.close()
+            }
+
+            // The chunks of an existing file do not name the destination, so the server would compare its size with the quota only after all of them have arrived. An empty chunk asks for that in advance.
+            // Its position is the one after the last chunk, because it would wipe a chunk of the same name when a proxy sends it once more later.
+            if remoteItem != nil {
+                let emptyChunk = try stageChunk(from: handle, of: source, length: 0)
+
+                defer {
+                    try? fileManager.removeItem(at: emptyChunk)
+                }
+
+                do {
+                    try await uploadChunk(at: emptyChunk, position: Int((size - 1) / chunkSize) + 2, transfer: transfer, destination: destination, totalSize: size)
+                } catch RainmakerError.unexpectedStatus(code: 412) {
+                    // A server which streams chunks refuses one which names the destination when the folder was created without it, and compares nothing.
+                }
             }
 
             var offset: Int64 = 0
@@ -847,7 +876,7 @@ public final class Server: Sendable {
                     try? fileManager.removeItem(at: staged)
                 }
 
-                try await uploadChunk(at: staged, position: position, transfer: transfer, destination: destination, totalSize: size)
+                try await uploadChunk(at: staged, position: position, transfer: transfer, destination: streamingDestination, totalSize: size)
                 offset += length
                 position += 1
             }
@@ -913,11 +942,11 @@ public final class Server: Sendable {
     ///
     /// Create the folder a chunked upload is staged in.
     ///
-    /// The destination is named already here because a server backed by an object storage decides at this point where the chunks are streamed to. A server keeping its files locally ignores it.
+    /// The destination of a new file is named already here because a server backed by an object storage decides at this point where the chunks are streamed to. A server keeping its files locally ignores it.
     ///
-    private func createUploadTransfer(at transfer: URL, destination: URL) async throws {
+    private func createUploadTransfer(at transfer: URL, destination: URL?) async throws {
         var request = try makeWebDAVRequest(for: transfer, method: .mkcol)
-        request.setValue(destination.absoluteString, forHTTPHeaderField: "Destination")
+        request.setValue(destination?.absoluteString, forHTTPHeaderField: "Destination")
 
         let (_, urlResponse) = try await session.data(for: request)
 
@@ -934,25 +963,26 @@ public final class Server: Sendable {
     ///
     /// Send one staged chunk into the transfer folder under its one-based position, which is the order the server assembles the chunks in.
     ///
-    private func uploadChunk(at staged: URL, position: Int, transfer: URL, destination: URL, totalSize: Int64) async throws {
+    private func uploadChunk(at staged: URL, position: Int, transfer: URL, destination: URL?, totalSize: Int64) async throws {
         var request = try makeWebDAVRequest(for: transfer.appendingCompatibility(path: String(position), directoryHint: .notDirectory), method: .put)
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        request.setValue(destination.absoluteString, forHTTPHeaderField: "Destination")
+        request.setValue(destination?.absoluteString, forHTTPHeaderField: "Destination")
         request.setValue(String(totalSize), forHTTPHeaderField: "OC-Total-Length")
 
-        let (_, urlResponse) = try await session.upload(for: request, fromFile: staged, delegate: nil)
+        let (data, urlResponse) = try await session.upload(for: request, fromFile: staged, delegate: nil)
 
         guard let response = urlResponse as? HTTPURLResponse else {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to cast URLResponse to HTTPURLResponse.")
         }
 
-        // The server looks for the folder of the destination with every chunk. It answers the same way when the folder of the chunks is gone.
+        // The server looks for the folder of the destination with every chunk which names it. It answers the same way when the folder of the chunks is gone.
         if response.status == .notFound {
             throw RainmakerError.notFound
         }
 
         // A chunk answers 201 Created, or 204 No Content when a proxy sent it before.
-        guard response.status == .created || response.status == .noContent else {
+        // A server which streams it into an object storage answers 200 OK, because it ends the request before it sends the status it has set. With a body, 200 OK comes from something in front of the server, which may have kept the chunk from it.
+        guard (response.status == .ok && data.isEmpty) || response.status == .created || response.status == .noContent else {
             throw RainmakerError.unexpectedStatus(code: response.statusCode)
         }
     }
@@ -1271,7 +1301,7 @@ extension Server: Serving {
     /// A forced upload of a directory deletes everything in the destination which the source does not contain, so the destination should hold nothing but the copy.
     /// An error ends the upload of a directory at once, so the files after it do not arrive. What the source does not contain is deleted only after every file has arrived, while a remote item which is of another kind in the source is deleted before the first file is sent.
     /// Without `force`, nothing is overwritten or deleted, not even a file which somebody else adds to the destination while the upload is running.
-    /// With `force`, a file on the server is only overwritten in the version which is there when the upload of its local counterpart begins. When somebody else changes, deletes or adds it after that, it stays as they left it and the upload ends with ``RainmakerError/destinationChanged(_:)``, unless it is the very version which was to be uploaded. This does not cover what is changed directly on an external storage which the server is not set to check for changes, because the server does not notice it.
+    /// With `force`, a file on the server is only overwritten in the version which is there when the upload of its local counterpart begins. When somebody else changes, deletes or adds it after that, it stays as they left it and the upload ends with ``RainmakerError/destinationChanged(_:)``, unless it is the very version which was to be uploaded. This does not cover what is changed directly on an external storage which the server is not set to check for changes, because the server does not notice it. Nor does it cover a large file which another client replaces in chunks on a server which passes them on to an S3 compatible object storage, because the entity tag of the file stays the same then.
     ///
     /// > Warning: An external storage of the server may ignore the case of names. There, a forced upload of a directory loses an item which was renamed only in the case of its letters since the last one, without an error: the server takes the new name for the item it already holds, which is then deleted because the source does not contain the old name.
     ///
@@ -1284,15 +1314,16 @@ extension Server: Serving {
     /// In a directory, links to other directories and broken ones are left out, and what the server holds in their place stays there, even with `force`. The same goes for pipes, sockets and devices. With `force`, a directory takes the place of a remote file even when everything in it is left out.
     ///
     /// A file larger than `chunkSize` is not sent in a single request but as a sequence of chunks the server assembles once the last one has arrived, which keeps uploads of large files within the request size and time limits of the server and any reverse proxy in front of it.
-    /// The chunks are staged in a folder below ``uploadsAddress``, of which every attempt has one of its own, and sent one after another. That folder is removed again when the upload fails or is cancelled before all of them have arrived, or when the server refuses to assemble them, unless it does so with `423` or `507`, somebody else deleted the file on the server meanwhile or the server cannot be reached any more. The upload ends after that, or after ten seconds without an answer.
+    /// The chunks are staged in a folder below ``uploadsAddress``, of which every attempt has one of its own, and sent one after another. That folder is removed again when the upload fails or is cancelled before all of them have arrived, or when the server refuses to assemble them, unless it does so with `423` or `507`, somebody else deleted the file on the server meanwhile or the server cannot be reached any more. The upload ends after that, or after ten seconds without an answer. When the server passes the chunks of a new file on to an S3 compatible object storage, their content can stay there after a failed upload, even when the folder is gone.
     /// The chunk size is raised to ``minimumChunkSize`` when a smaller one is requested, because a server backed by an object storage rejects smaller chunks, and beyond that as far as needed for the file to fit into the ten thousand chunks a transfer may consist of. It should not exceed the ``ChunkedUpload/maxSize`` the server advertises, which is not enforced here because the server does not enforce it either.
     /// A file which changes while it is being uploaded is not assembled on the server; the upload fails with ``RainmakerError/sourceChanged(_:)`` instead.
     /// The server answers the last request only once it has assembled the file. The upload allows it five to 30 minutes for that, depending on the size of the file and even when the session allows less for a request, but a reverse proxy in front of the server may end the wait earlier with `504`.
+    /// Nextcloud 31 from 31.0.8 on, and 32 to 34 before 32.0.15, 33.0.9 and 34.0.4, can take a new file for empty when it keeps its files in an object storage, and delivers it empty from then on. A new file which was sent in chunks is therefore looked up afterwards, and sent a second time when the server takes it for empty. If that fails, or if the last request is not answered, the empty file stays. Upload the file again with `force` then instead of deleting the empty one, because a new file could end up empty again. Delete it first only when its date is newer than that of the local file, because even a forced upload skips it then.
     ///
     /// > Important: An upload which ends with an error of the session, such as a timeout, a lost connection or a cancellation, or with ``RainmakerError/unexpectedStatus(code:)`` can leave its outcome open, because the server may still finish it. Chunks it may still be assembling are left to it then, and the destination can be complete, old or cut off.
     /// > Only the size and the date of the uploaded file, as ``info(_:)`` returns them, prove that it has arrived. The old ones, or no file at all, prove nothing, because the server updates them last, when it may already have replaced the content.
     /// > Give the server as long as the upload itself allows it, which is up to 30 minutes, and then upload the file again. Doing so earlier does the file no harm, because every attempt sends chunks of its own, but it can fail while the server still finishes the last one, for example with `423`, or without `force` with ``RainmakerError/fileAlreadyExists(_:)`` because the file of the last one is there by then. The server discards chunks which are left behind, also by an attempt refused with `423`, after one to two days, provided that its background jobs run.
-    /// > When ``info(_:)`` shows a size by then which is neither the old one nor the one of the uploaded file, the server holds only the beginning of the latter, or a version somebody else has saved meanwhile. If it is cut off, delete it with ``delete(_:)`` before uploading the file again, because its date counts as newer and even a forced upload skips it without an error.
+    /// > When ``info(_:)`` shows a newer date than that of the uploaded file by then, and another size, the server holds only the beginning of the file, or a version somebody else has saved meanwhile. If it is cut off, delete it with ``delete(_:)`` before uploading the file again, because even a forced upload skips a newer file without an error.
     /// > The error does not name the file, so compare all files with those on the server after the upload of a directory.
     ///
     /// - Parameters:

@@ -18,7 +18,7 @@ The ``ChunkedUpload`` capability advertises the limits a server suggests for tha
 When an upload ends with a timeout, a lost connection, a cancellation or an unexpected status, the server may still finish it.
 Only the size and the date of the uploaded file, as ``Server/info(_:)`` returns them, prove that it has arrived. The old ones, or no file at all, prove nothing, because the server updates them last.
 Give the server as long as the upload itself allows it, which is up to 30 minutes, and then upload the file again.
-When the size is neither the old one nor the one of the uploaded file by then, the server holds only the beginning of the latter, or a version somebody else has saved meanwhile. If it is cut off, delete it with ``Server/delete(_:)`` before uploading the file again, because its date counts as newer and even a forced upload skips it without an error.
+When the date is newer than that of the uploaded file by then, and the size is another one, the server holds only the beginning of the file, or a version somebody else has saved meanwhile. If it is cut off, delete it with ``Server/delete(_:)`` before uploading the file again, because even a forced upload skips a newer file without an error.
 The error does not name the file, so compare all files with those on the server after the upload of a folder.
 
 Deleted items go to the trash bin of the account, from which ``Server/restore(_:)-(TrashItem)`` brings back a single one, while ``Server/emptyTrash()`` removes all of them for good.

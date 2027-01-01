@@ -34,6 +34,11 @@ public actor URLRecordingSession: Requesting {
     ///
     let testDirectory: URL
 
+    ///
+    /// The directories of the requests which were answered with `404`, whose fixtures ``record(method:url:response:body:bodyExtension:)`` does not replace any more.
+    ///
+    private var missingItems = Set<URL>()
+
     public init(serverVersion: ServerVersion, liveServerAddress: URL, testSourceCodeFile: String = #filePath, testName: String = #function) {
         logger = Logger(OSLog(subsystem: "RainmakerTests", category: "URLRecordingSession"))
         session = URLSession(configuration: .ephemeral)
@@ -122,6 +127,16 @@ public actor URLRecordingSession: Requesting {
     ///
     private func record(method: String, url: URL, response: HTTPURLResponse, body: Data?, bodyExtension: String?) throws {
         let requestDirectory = locator.requestDirectory(in: testDirectory, method: method, url: url)
+
+        // The replay gives every request to the same address the same answer. A new file which is uploaded in chunks is looked up before and after that, and the upload only takes place when it is missing at first.
+        guard missingItems.contains(requestDirectory) == false else {
+            return
+        }
+
+        if response.statusCode == 404 {
+            missingItems.insert(requestDirectory)
+        }
+
         try FileManager.default.createDirectory(atPath: requestDirectory.percentEncodedPath, withIntermediateDirectories: true)
 
         let headersData = canonicalizer.headersText(statusCode: response.statusCode, headerFields: response.allHeaderFields, requestURL: url)
