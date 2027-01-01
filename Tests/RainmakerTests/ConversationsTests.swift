@@ -106,7 +106,7 @@ import Testing
         let server = try makeServer(serverVersion: serverVersion)
         let conversations = try await server.conversations()
         let conversation = try #require(conversations.first { $0.displayName == seededConversation })
-        // The variant is named explicitly because ``ServerTesting/makeServer(user:password:serverVersion:testSourceCodeFile:testName:)`` hands out a ``Serving``, and the default lives on the concrete ``Server`` rather than on the protocol.
+        // The variant is named explicitly because ``ServerTesting/makeServer(user:userId:password:serverVersion:testSourceCodeFile:testName:)`` hands out a ``Serving``, and the default lives on the concrete ``Server`` rather than on the protocol.
         let avatar = try await server.conversationAvatar(conversation.token, darkTheme: false)
 
         #expect(avatar.data.isEmpty == false)

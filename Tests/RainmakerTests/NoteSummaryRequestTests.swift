@@ -8,7 +8,7 @@ import Testing
 ///
 /// About ``Server/noteSummaries(changedSince:)``, its conditional and chunked counterparts and ``Server/noteSummaryChunks(changedSince:chunkSize:)``, which list notes without their text.
 ///
-/// These tests drive a capturing ``MockRequesting`` rather than the fixture tree for the reasons ``NoteChangesRequestTests`` gives: a replayed fixture neither proves which query items and request headers were sent, because ``FixtureLocator`` ignores both, nor answers a loop of chunks which share method and path. The recorded counterparts are ``NotesTests/fetchSummaries(_:)`` and ``NotesTests/fetchFirstSummaryChunk(_:)``.
+/// These tests drive a capturing ``MockRequesting`` rather than the fixture tree for the reasons ``NoteChangesRequestTests`` gives: a replayed fixture neither proves which query items and request headers were sent, because ``FixtureLocator`` ignores both, nor answers a loop of chunks which share method and path. The recorded counterparts are ``NotesTests/fetchSummaries(_:)`` and ``NotesTests/fetchSummariesFirstChunk(_:)``.
 ///
 @Suite("Note Summary Requests") struct NoteSummaryRequestTests {
     ///

@@ -168,7 +168,7 @@ struct FixtureCanonicalizer {
     ///
     /// The `"hello-v2-token-key"` rule covers the public key the Talk app advertises under its capabilities, which is generated per installation. Its name is unique to that one field, which is why it belongs here rather than in a scoped set.
     ///
-    /// Two neighbouring fields of a note are deliberately left alone. Its `"modified"` timestamp is reproducible rather than volatile, because ``FixtureProvisioner`` stamps the seeded note files with fixed modification dates which ``Server/upload(_:to:force:)`` preserves, and flattening it would remove the very difference the incremental retrieval tests rely on. Its numeric `"id"` is a database identifier which does differ per deployment, but collapsing every note's id to one placeholder would make them indistinguishable and contradict `Note` being `Identifiable`, so the tests look notes up by title instead.
+    /// Two neighbouring fields of a note are deliberately left alone. Its `"modified"` timestamp is reproducible rather than volatile, because ``FixtureProvisioner`` stamps the seeded note files with fixed modification dates which ``Server/upload(_:to:force:chunkSize:)`` preserves, and flattening it would remove the very difference the incremental retrieval tests rely on. Its numeric `"id"` is a database identifier which does differ per deployment, but collapsing every note's id to one placeholder would make them indistinguishable and contradict `Note` being `Identifiable`, so the tests look notes up by title instead.
     ///
     private static let volatileReplacements: [(pattern: String, replacement: String)] = [
         ("<d:getetag>[^<]*</d:getetag>", "<d:getetag>\"00000000000000000000000000000000\"</d:getetag>"),
