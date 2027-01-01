@@ -9,12 +9,14 @@ public extension Server {
     ///
     /// With the default ``ServerEventTransport/automatic`` transport of ``ServerEventOptions/transport``, the transport is chosen from the server's ``PushNotifications`` capability and switched transparently on connection loss, so the returned stream is uninterrupted regardless of which transport is active. Every ``ServerEvent`` is a hint to re-fetch the relevant state (for example calling ``notifications()`` in response to ``ServerEvent/notifications``), never a payload, which is what makes the WebSocket and polling interchangeable to the consumer.
     ///
-    /// The automatic transport polls for about ten minutes and then looks at the capabilities again in these cases:
+    /// The automatic transport polls for about ten minutes, or for one ``ServerEventOptions/pollInterval`` when that is longer, and then looks at the capabilities again in these cases:
     ///
     /// - The capabilities cannot be retrieved, for example because there is no connection when the stream starts.
     /// - The server does not advertise `notify_push` for any requested subject, or only at an unencrypted address although the account uses `https`.
     /// - The WebSocket rejects the credentials three times in a row.
     /// - Three WebSocket connections in a row end before they authenticated, for example because a proxy does not forward WebSocket upgrades or because the credentials are not answered within a minute.
+    ///
+    /// When the polling at ``ServerEventOptions/pollInterval`` is turned off, it waits for ten minutes instead.
     ///
     /// On watchOS the automatic transport always polls, because the system only grants WebSocket connections in narrow circumstances.
     ///
