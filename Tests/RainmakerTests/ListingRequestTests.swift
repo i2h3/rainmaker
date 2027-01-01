@@ -6,7 +6,7 @@ import Rainmaker
 import Testing
 
 ///
-/// About how the listing of a folder reads what a recorded fixture does not contain: locked and encrypted items, comments, unusual names and permissions, a folder whose size and date the server does not know, an item without an owner or a name, one without what identifies it, and a server or an account with another path than the recorded one.
+/// About how the listing of a folder reads what a recorded fixture does not contain: locked and encrypted items, comments, unusual names and permissions, values with white space around them, a folder whose size and date the server does not know, an item without an owner or a name, one without what identifies it, and a server or an account with another path than the recorded one.
 ///
 /// The properties of the locks are the ones the lock app of Nextcloud 31 to 35 sends for each kind of lock, with those it answers with `404` left out.
 ///
@@ -46,6 +46,13 @@ import Testing
         return try #require(items.last)
     }
 
+    ///
+    /// The same answer with white space around every value except for the names and the former paths of files.
+    ///
+    private func padded(_ answer: String) -> String {
+        answer.replacingOccurrences(of: "<((?!d:displayname|nc:trashbin-filename|nc:trashbin-original-location)[^<>/]+)>([^<>\n]+)</", with: "<$1>\n  $2\n</", options: .regularExpression)
+    }
+
     @Test("A folder the server has not scanned yet has no size and no known date")
     func unscannedFolder() async throws {
         let folder = try await item(in: listing(name: "External/", size: "-1", modification: nil))
@@ -62,6 +69,42 @@ import Testing
     @Test("A name keeps its white space", arguments: [" Notes.md ", "\u{A0}"])
     func whiteSpace(name: String) async throws {
         #expect(try await item(in: listing(name: name)).name == name)
+    }
+
+    @Test("The name and the former path of a deleted item keep their white space", arguments: [" Notes.md ", "\u{A0}"])
+    func deletedWhiteSpace(name: String) async throws {
+        let properties = "<nc:trashbin-filename>\(name)</nc:trashbin-filename><nc:trashbin-original-location>\(name)</nc:trashbin-original-location><nc:trashbin-deletion-time>1700000000</nc:trashbin-deletion-time>"
+        let session = MockRequesting(string: multistatus([multistatusItem("/remote.php/dav/trashbin/admin/trash/\(name).d1700000000", properties: properties)]), statusCode: 207)
+        let item = try #require(try await makeServer(session: session).trash().first)
+        #expect(item.name == name)
+        #expect(item.originalLocation == name)
+    }
+
+    @Test("White space around any other value does not matter")
+    func paddedValues() async throws {
+        let root = "/remote.php/dav/files/admin/"
+        let properties = "<oc:favorite>1</oc:favorite><nc:is-mount-root>true</nc:is-mount-root><nc:has-preview>true</nc:has-preview><nc:hidden>true</nc:hidden><oc:comments-href>/remote.php/dav/comments/files/1</oc:comments-href><oc:comments-count>3</oc:comments-count><oc:comments-unread>2</oc:comments-unread><nc:lock>1</nc:lock><nc:lock-owner-displayname>Alice</nc:lock-owner-displayname><nc:lock-time>1700000000</nc:lock-time><nc:lock-timeout>1800</nc:lock-timeout>"
+        let file = multistatusItem(root + "Notes.md", properties: properties + "<nc:lock-owner>alice</nc:lock-owner><nc:lock-owner-type>0</nc:lock-owner-type>")
+        let folder = multistatusItem(root + "Secret/", properties: properties + "<nc:lock-owner-editor>text</nc:lock-owner-editor><nc:lock-owner-type>1</nc:lock-owner-type><nc:is-encrypted>1</nc:is-encrypted><d:quota-used-bytes>1</d:quota-used-bytes><d:quota-available-bytes>2</d:quota-available-bytes>")
+        let listing = multistatus([multistatusItem(root), file, folder])
+
+        let expected: [Item] = try await makeServer(session: MockRequesting(string: listing, statusCode: 207)).enumerate(at: "/", recursively: false)
+        let items: [Item] = try await makeServer(session: MockRequesting(string: padded(listing), statusCode: 207)).enumerate(at: "/", recursively: false)
+        #expect(items.count == 2)
+        #expect(items == expected)
+    }
+
+    @Test("White space around any other value of a deleted item does not matter")
+    func paddedDeletedValues() async throws {
+        let path = "/remote.php/dav/trashbin/admin/trash/Notes.md.d1700000000"
+        let properties = "<nc:trashbin-filename>Notes.md</nc:trashbin-filename><nc:trashbin-original-location>Notes.md</nc:trashbin-original-location><nc:trashbin-deletion-time>1700000000</nc:trashbin-deletion-time>"
+        let item = multistatusItem(path, properties: properties)
+        let itemWithoutSize = multistatusItem(multistatusItem(path, properties: properties + "<d:getcontentlength>12</d:getcontentlength>"), lacking: ["oc:size"])
+        let listing = multistatus([item, itemWithoutSize])
+
+        let expected = try await makeServer(session: MockRequesting(string: listing, statusCode: 207)).trash()
+        #expect(expected.map(\.size) == [12, 12])
+        #expect(try await makeServer(session: MockRequesting(string: padded(listing), statusCode: 207)).trash() == expected)
     }
 
     @Test("An item tells the number of its file, also when it is encoded")
@@ -114,6 +157,12 @@ import Testing
 
         let object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(notes)) as? [String: Any])
         #expect(object.keys.contains("owner") == false)
+    }
+
+    @Test("An item whose owner has a blank identifier has none")
+    func blankOwner() async throws {
+        let listing = multistatus([multistatusItem("/remote.php/dav/files/admin/Notes.md")]).replacingOccurrences(of: "<oc:owner-id>admin<", with: "<oc:owner-id> <")
+        #expect(try await makeServer(session: MockRequesting(string: listing, statusCode: 207)).info("/Notes.md").owner == nil)
     }
 
     @Test("An owner without a display name goes by the identifier")

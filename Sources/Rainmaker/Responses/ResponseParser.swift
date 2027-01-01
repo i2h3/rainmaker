@@ -100,7 +100,7 @@ enum ResponseParser {
 
         // MARK: displayName
 
-        let displayName = prop.firstElement(forName: "d:displayname")?.stringValue
+        let displayName = prop.firstElement(forName: "d:displayname")?.exactValue
 
         // MARK: isDirectory
 
@@ -304,13 +304,13 @@ enum ResponseParser {
         // MARK: name
 
         // Without a trash file name this response does not describe a trashed item (e.g. the trash bin root) and is skipped.
-        guard let name = prop.firstElement(forName: "nc:trashbin-filename")?.stringValue else {
+        guard let name = prop.firstElement(forName: "nc:trashbin-filename")?.exactValue else {
             return nil
         }
 
         // MARK: originalLocation
 
-        guard let originalLocation = prop.firstElement(forName: "nc:trashbin-original-location")?.stringValue else {
+        guard let originalLocation = prop.firstElement(forName: "nc:trashbin-original-location")?.exactValue else {
             throw RainmakerError.responseDecodingFailed(reason: "Failed to get original location for: \(href.absoluteString)")
         }
 
