@@ -7,7 +7,7 @@ import Rainmaker
 
 extension Conversations {
     ///
-    /// Message listing subcommand, which calls ``Server/messages(ofConversation:limit:)``.
+    /// Message listing subcommand, which calls `Server.messages(ofConversation:limit:)`.
     ///
     /// The server sends the messages newest first, while a terminal reads top to bottom, so the plain output prints them oldest first.
     ///

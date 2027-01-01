@@ -24,7 +24,7 @@
         ///
         /// The folder inside the account the seeded notes are placed in, relative to its root.
         ///
-        /// Looked up from the server by ``FixtureOrchestrator`` rather than assumed, because the notes app derives this from the account's language and ignores notes anywhere else. See ``Server/notesSettings()``.
+        /// Looked up from the server by ``FixtureOrchestrator`` rather than assumed, because the notes app derives this from the account's language and ignores notes anywhere else. See `Server.notesSettings()`.
         ///
         let notesFolder: String
 
@@ -38,7 +38,7 @@
         ///
         /// The notes app derives a note from every file in that folder: its title from the file name, its category from the sub-folder and its content from the file. Seeding them as plain files therefore needs nothing beyond the WebDAV upload the baseline already uses.
         ///
-        /// The modification dates are fixed rather than left at the upload time so that the `modified` field the notes API reports is reproducible across recordings, which is what lets `NotesTests` assert on it. ``Server/upload(_:to:force:)`` carries them to the server in the `X-OC-Mtime` header.
+        /// The modification dates are fixed rather than left at the upload time so that the `modified` field the notes API reports is reproducible across recordings, which is what lets `NotesTests` assert on it. `Server.upload(_:to:force:chunkSize:)` carries them to the server in the `X-OC-Mtime` header.
         ///
         static let notes: [(name: String, contents: String, modification: Date)] = [
             (name: "Rainmaker.md", contents: "# Rainmaker\n", modification: Date(timeIntervalSince1970: 1_700_000_000)),
@@ -127,7 +127,7 @@
         ///
         /// Conversations live outside the account's files, so ``reset()`` neither removes nor restores them and the one created here survives for the rest of the container's life. That is why this is idempotent and why every test of the suites relying on it asks for it rather than only the first: the recorder runs them in whichever order `swift test list` reports, so no test can rely on another having run before it.
         ///
-        /// Talk has no WebDAV surface to provision through, so the request is built with ``Server/makeOCSRequest(for:method:queryItems:)`` and performed on a session of its own. That is the sanctioned route for reaching an endpoint the library itself does not cover.
+        /// Talk has no WebDAV surface to provision through, so the request is built with `Server.makeOCSRequest(for:method:queryItems:)` and performed on a session of its own. That is the sanctioned route for reaching an endpoint the library itself does not cover.
         ///
         private func seedConversation() async throws {
             let existing = try await server.conversations()
@@ -152,9 +152,9 @@
         ///
         /// Create an account unless it already exists.
         ///
-        /// Accounts live outside the account's files just like conversations, so ``reset()`` neither removes nor restores them and the one created here survives for the rest of the container's life. That is why this is idempotent and why every test which needs one asks for it rather than only the first, for the same reason ``seedConversation()`` gives.
+        /// Accounts live outside the account's files just like conversations, so ``reset()`` neither removes nor restores them and the one created here survives for the rest of the container's life. That is why this is idempotent and why every test which needs one asks for it rather than only the first, for the same reason `seedConversation()` gives.
         ///
-        /// The library covers no administration of accounts, so the requests to the provisioning API are built with ``Server/makeOCSRequest(for:method:queryItems:)`` and performed on a session of their own, as the administrator the recording authenticates as. The server asks for the administrator's password to be confirmed before it creates an account, which a request authenticated with that password already counts as.
+        /// The library covers no administration of accounts, so the requests to the provisioning API are built with `Server.makeOCSRequest(for:method:queryItems:)` and performed on a session of their own, as the administrator the recording authenticates as. The server asks for the administrator's password to be confirmed before it creates an account, which a request authenticated with that password already counts as.
         ///
         /// Unless one is given, the password is built from two random UUIDs, which is long and varied enough for a password policy to accept, and which nobody can log in with.
         ///

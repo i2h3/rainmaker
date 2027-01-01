@@ -8,7 +8,7 @@ import Rainmaker
 ///
 /// Activity stream retrieval command.
 ///
-/// This exercises ``Rainmaker/Server/activities(filter:since:limit:sort:previews:objectType:objectId:)``, which returns a single page. Paging is therefore driven from the outside by passing the previously reported cursor to `--since`.
+/// This exercises `Server.activities(filter:since:limit:sort:previews:objectType:objectId:)`, which returns a single page. Paging is therefore driven from the outside by passing the previously reported cursor to `--since`.
 ///
 struct Activities: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "List one page of the activity stream of the authenticated user. Requires authentication and the server's activity app.")

@@ -16,7 +16,7 @@ path = [
     ".swiftpm/xcode/xcshareddata/xcschemes/**/*",
     ".swift-version", 
     "README.md",
-    "Sources/Rainmaker/Documentation.docc/**/*",
+    "Sources/*/Documentation.docc/**/*",
     "Tests/RainmakerTests/Responses/**"
 ]
 SPDX-FileCopyrightText = "2025 Iva Horn"

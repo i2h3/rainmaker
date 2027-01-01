@@ -8,7 +8,7 @@ import Rainmaker
 ///
 /// Observe server-side changes and print each event as it arrives.
 ///
-/// This exercises ``Rainmaker/Server/events(_:)``: it prefers the `notify_push` WebSocket when the server offers it and otherwise polls, printing one line per ``Rainmaker/ServerEvent``. It runs until interrupted.
+/// This exercises `Server.events(_:)`: it prefers the `notify_push` WebSocket when the server offers it and otherwise polls, printing one line per `ServerEvent`. It runs until interrupted.
 /// The `--transport` option sets `ServerEventOptions.transport` of the library, so `--transport polling` only polls and never opens a WebSocket.
 ///
 struct Watch: AsyncParsableCommand {

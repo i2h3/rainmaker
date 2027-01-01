@@ -14,7 +14,7 @@
         ///
         /// The server versions recorded when none are given explicitly.
         ///
-        /// Derived from the shared ``ServerVersion`` so the list is never duplicated: a version listed there is recorded as well. The tool process leaves `RAINMAKER_FIXTURE_VERSION` unset, so every supported version is returned.
+        /// Derived from the shared `ServerVersion` so the list is never duplicated: a version listed there is recorded as well. The tool process leaves `RAINMAKER_FIXTURE_VERSION` unset, so every supported version is returned.
         ///
         static var defaultVersions: [String] {
             ServerVersion.allCases.map(\.rawValue)
@@ -53,42 +53,42 @@
         ///
         /// The identifier of the notes app, which `NotesTests`, `NoteMutationTests` and `NoteAttachmentTests` cannot record anything without.
         ///
-        /// It is named on its own rather than only as part of ``installedApps`` because what follows its installation is a lookup specific to it, namely ``resolveNotesFolder(on:)``.
+        /// It is named on its own rather than only as part of ``installedApps`` because what follows its installation is a lookup specific to it, namely `resolveNotesFolder(on:)`.
         ///
         static let notesApp = "notes"
 
         ///
         /// The identifier of the Talk app, which `ConversationsTests` and `ConversationMutationTests` cannot record anything without.
         ///
-        /// Talk is the app's presented name while `spreed` is the identifier it has always had internally, which is also the key it advertises its ``Talk`` capability under.
+        /// Talk is the app's presented name while `spreed` is the identifier it has always had internally, which is also the key it advertises its `Talk` capability under.
         ///
         static let talkApp = "spreed"
 
         ///
         /// The apps installed on every deployed container, because the suites covering them cannot record anything without them.
         ///
-        /// Neither the notes app nor the Talk app is part of a Nextcloud installation, so without this the endpoints behind ``Server/notes()`` and ``Server/conversations()`` would not exist, those suites would capture nothing but a not found response, and `SearchTests` would miss the search providers of both apps. Recording therefore depends on the Nextcloud app store being reachable, which serves the newest release compatible with the server version deployed. That also means the fixtures of those six suites track a release of their app rather than a release of the server, which is why their assertions rest on state ``FixtureProvisioner`` seeds instead of on whatever the app creates by itself.
+        /// Neither the notes app nor the Talk app is part of a Nextcloud installation, so without this the endpoints behind `Server.notes()` and `Server.conversations()` would not exist, those suites would capture nothing but a not found response, and `SearchTests` would miss the search providers of both apps. Recording therefore depends on the Nextcloud app store being reachable, which serves the newest release compatible with the server version deployed. That also means the fixtures of those six suites track a release of their app rather than a release of the server, which is why their assertions rest on state ``FixtureProvisioner`` seeds instead of on whatever the app creates by itself.
         ///
-        /// They are declared through ``NextcloudConfiguration/enabledApps``, so ``NextcloudContainerManager/deploy(configuration:)`` installs and enables them before returning, under the app store allowance of ``NextcloudContainerManager/defaultAppInstallationTimeout``. Everything after deployment can therefore assume both apps are already answering, which each of them is nevertheless probed for.
+        /// They are declared through `NextcloudConfiguration.enabledApps`, so `NextcloudContainerManager.deploy(configuration:)` installs and enables them before returning, under the app store allowance of `NextcloudContainerManager.defaultAppInstallationTimeout`. Everything after deployment can therefore assume both apps are already answering, which each of them is nevertheless probed for.
         ///
         static let installedApps = [notesApp, talkApp]
 
         ///
         /// The identifier of the Assistant app, which `AssistantTests` cannot record anything without.
         ///
-        /// It is installed only where ``ServerVersion/recordsAssistant`` says so rather than being part of ``installedApps``, because an answer also needs what ``prepareAssistant(version:in:)`` sets up.
+        /// It is installed only where `ServerVersion.recordsAssistant` says so rather than being part of ``installedApps``, because an answer also needs what `prepareAssistant(version:in:)` sets up.
         ///
         static let assistantApp = "assistant"
 
         ///
         /// How long to keep retrying a readiness probe before giving up.
         ///
-        /// These bound warm-up rather than work: ``NextcloudContainerManager/deploy(configuration:)`` returns once `status.php` reports the instance installed, which it does well before every part of it is serving. The notes API has been observed answering within a second or two while the account's WebDAV endpoint kept refusing the very same credentials for upwards of a minute, so the allowance is generous and each wait logs what it actually cost.
+        /// These bound warm-up rather than work: `NextcloudContainerManager.deploy(configuration:)` returns once `status.php` reports the instance installed, which it does well before every part of it is serving. The notes API has been observed answering within a second or two while the account's WebDAV endpoint kept refusing the very same credentials for upwards of a minute, so the allowance is generous and each wait logs what it actually cost.
         ///
         static let readinessTimeout: TimeInterval = 300
 
         ///
-        /// Apps disabled on every deployed container to keep responses deterministic and to make ``NextcloudContainerManager/deploy(configuration:)`` wait until the instance is ready.
+        /// Apps disabled on every deployed container to keep responses deterministic.
         ///
         static let disabledApps = [
             "bruteforcesettings",
@@ -299,7 +299,7 @@
         ///
         /// Asking rather than assuming is what makes the seeded notes visible at all. The app derives its notes folder from the account's language, so it is not a fixed name — these containers have been observed reporting both `"Notes"` and `"Notizen"` — and it persists whatever it resolved the first time it is asked about notes. Recording used to work only as long as the baseline happened to exist before anything reached the notes API, and silently captured empty note lists when it did not.
         ///
-        /// It is retried because ``NextcloudContainerManager/deploy(configuration:)`` returning means the app is installed and enabled, not that the running web server serves it yet. The first request after a deployment has been observed answering with a not found error for a moment, so what is waited out here is that window rather than the installation, which the deployment already covered.
+        /// It is retried because `NextcloudContainerManager.deploy(configuration:)` returning means the app is installed and enabled, not that the running web server serves it yet. The first request after a deployment has been observed answering with a not found error for a moment, so what is waited out here is that window rather than the installation, which the deployment already covered.
         ///
         private func resolveNotesFolder(on server: Server) async throws -> String {
             try await waitUntil("the \(Self.notesApp) app") { try await server.notesSettings().notesPath }
