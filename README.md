@@ -79,7 +79,7 @@ An upload which ends with a timeout, a lost connection, a cancellation or an une
 
 - Only the size and the date of the uploaded file prove that it has arrived. The server updates them last, so the old ones, or no file at all, prove nothing.
 - Give the server as long as the upload itself does, which is up to 30 minutes, and then upload the file again.
-- When the size is neither the old one nor the new one by then, delete the file on the server first, unless somebody else has changed it, because even a forced upload skips it.
+- When the date is newer than that of the uploaded file by then, and the size is another one, delete the file on the server first, unless somebody else has changed it, because even a forced upload skips it.
 - The error does not name the file, so compare all files after the upload of a folder. `rainmaker-cli list --recursive true --output-format json` shows their sizes and dates, the latter in seconds since 1 January 2001 UTC.
 
 ## Testing

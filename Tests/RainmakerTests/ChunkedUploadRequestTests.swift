@@ -73,6 +73,42 @@ import Testing
     }
 
     ///
+    /// Build a session which takes an upload of a new file named `Large.bin` and lists it with the given size from then on.
+    /// It answers with the given status when the chunks of another upload are to take its place.
+    ///
+    private func makeSession(listingNewFileWithSize size: Int, answeringReplacementWith statusCode: Int = 204) -> MockRequesting {
+        let lookups = Counter()
+
+        return MockRequesting { request in
+            if request.httpMethod == "MOVE", request.value(forHTTPHeaderField: "Overwrite") == "T" {
+                return (Data(), statusCode, nil)
+            }
+
+            if request.httpMethod == "PROPFIND", lookups.next() > 1 {
+                return (Data(multistatus([multistatusItem("/remote.php/dav/files/admin/Large.bin", size: String(size), entityTag: "arrived")]).utf8), 207, nil)
+            }
+
+            return Self.defaultAnswer(for: request)
+        }
+    }
+
+    ///
+    /// Build a session which holds an older file named `Large.bin` and answers with the given status to a chunk which names it.
+    ///
+    private func makeSession(replacingFileAndAnsweringEmptyChunkWith statusCode: Int) -> MockRequesting {
+        MockRequesting { request in
+            switch request.httpMethod {
+                case "PROPFIND":
+                    (Data(multistatus([multistatusItem("/remote.php/dav/files/admin/Large.bin")]).utf8), 207, nil)
+                case "PUT" where request.value(forHTTPHeaderField: "Destination") != nil:
+                    (Data(), statusCode, nil)
+                default:
+                    Self.defaultAnswer(for: request)
+            }
+        }
+    }
+
+    ///
     /// Write a file of the given size whose bytes follow a pattern, so that a reassembly can be checked byte for byte, and pin its modification date.
     ///
     private func makeFile(named name: String, size: Int) throws -> TestFile {
@@ -145,7 +181,7 @@ import Testing
         let transfer = try #require(path(of: requests[1]))
         let destination = server.webDAVAddress.appendingCompatibility(path: "/Documents/Large.bin").absoluteString
 
-        #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "PUT", "MOVE"])
+        #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "PUT", "MOVE", "PROPFIND"])
         #expect(path(of: requests[0]) == "/remote.php/dav/files/admin/Documents/Large.bin")
         #expect(transfer.hasPrefix("/remote.php/dav/uploads/admin/"))
         #expect(path(of: requests[2]) == transfer + "/1")
@@ -153,12 +189,12 @@ import Testing
         #expect(path(of: requests[4]) == transfer + "/3")
         #expect(path(of: requests[5]) == transfer + "/.file")
 
-        // Every request of the transfer names the destination, which is where a server backed by an object storage streams the chunks to, and every chunk and the final move name the total size, which the server checks the assembled file against.
-        for request in requests[1...] {
+        // Every request of the transfer names the destination of a new file, which is where a server backed by an object storage streams the chunks to, and every chunk and the final move name the total size, which the server checks the assembled file against.
+        for request in requests[1 ... 5] {
             #expect(request.value(forHTTPHeaderField: "Destination") == destination)
         }
 
-        for request in requests[2...] {
+        for request in requests[2 ... 5] {
             #expect(request.value(forHTTPHeaderField: "OC-Total-Length") == String(size))
         }
 
@@ -285,7 +321,7 @@ import Testing
 
         // Two chunks rather than millions: the requested size is raised to the smallest one an object storage accepts.
         let requests = session.requests
-        #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE"])
+        #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE", "PROPFIND"])
         #expect(requests[2].httpBody?.count == Server.minimumChunkSize)
         #expect(requests[3].httpBody?.count == 4096)
     }
@@ -336,12 +372,12 @@ import Testing
 
         // Both attempts send the same version of the file to the same place, but the second one never touches the chunks of the first.
         let requests = session.requests
-        #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE", "PROPFIND", "MKCOL", "PUT", "PUT", "MOVE"])
+        #expect(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE", "PROPFIND", "MKCOL", "PUT", "PUT", "MOVE", "PROPFIND"])
 
         let first = try #require(path(of: requests[1]))
         let second = try #require(path(of: requests[6]))
         #expect(first != second)
-        #expect(requests[7...].compactMap(path(of:)) == [second + "/1", second + "/2", second + "/.file"])
+        #expect(requests[7 ... 9].compactMap(path(of:)) == [second + "/1", second + "/2", second + "/.file"])
     }
 
     @Test("Folder Which A Proxy Asked For Twice Is Used")
@@ -355,7 +391,7 @@ import Testing
         let session = MockRequesting { $0.httpMethod == "MKCOL" ? (Data(), 405, nil) : Self.defaultAnswer(for: $0) }
         try await makeServer(session: session).upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
 
-        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE"])
+        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE", "PROPFIND"])
     }
 
     @Test("Refused Folder Ends The Upload")
@@ -373,6 +409,149 @@ import Testing
         }
 
         #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL"])
+    }
+
+    // MARK: - Object Storage
+
+    @Test("Stored Chunk Is Not Always Answered With 201", arguments: [200, 204])
+    func storedChunk(statusCode: Int) async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        let session = MockRequesting { $0.httpMethod == "PUT" ? (Data(), statusCode, nil) : Self.defaultAnswer(for: $0) }
+        try await makeServer(session: session).upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
+
+        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE", "PROPFIND"])
+    }
+
+    @Test("Page In Place Of The Answer To A Chunk Ends The Upload")
+    func pageInPlaceOfAnswer() async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        let session = MockRequesting { $0.httpMethod == "PUT" ? (Data("<html>".utf8), 200, nil) : Self.defaultAnswer(for: $0) }
+
+        await #expect(throws: RainmakerError.unexpectedStatus(code: 200)) {
+            try await makeServer(session: session).upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
+        }
+    }
+
+    @Test("Existing File Is Only Named Along With An Empty Chunk And In The Last Request", arguments: [201, 412])
+    func replacedFile(statusCode: Int) async throws {
+        let size = Server.minimumChunkSize + 1
+        let file = try makeFile(named: "Large.bin", size: size)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        // A server which streams chunks into an object storage refuses the empty one with `412`.
+        let session = makeSession(replacingFileAndAnsweringEmptyChunkWith: statusCode)
+        try await makeServer(session: session).upload(file.url, to: "/", force: true, chunkSize: Server.minimumChunkSize)
+
+        let requests = session.requests
+        try #require(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "PUT", "MOVE"])
+        #expect(requests.map { $0.value(forHTTPHeaderField: "Destination") != nil } == [false, false, true, false, false, true])
+
+        // The empty chunk names the size which has to fit into the quota, and never has the name of another one.
+        #expect(requests[2].value(forHTTPHeaderField: "OC-Total-Length") == String(size))
+        #expect(requests[2].httpBody?.isEmpty == true)
+        #expect(requests[2 ... 4].map(\.url?.lastPathComponent) == ["3", "1", "2"])
+        #expect(requests[3 ... 4].compactMap(\.httpBody).reduce(Data(), +) == file.content)
+    }
+
+    @Test("Existing File Which Exceeds The Quota Is Refused Before It Is Sent")
+    func replacedFileAboveQuota() async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        let session = makeSession(replacingFileAndAnsweringEmptyChunkWith: 507)
+
+        await #expect(throws: RainmakerError.unexpectedStatus(code: 507)) {
+            try await makeServer(session: session).upload(file.url, to: "/", force: true, chunkSize: Server.minimumChunkSize)
+        }
+
+        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "DELETE"])
+    }
+
+    @Test("New File The Server Takes For Empty Is Sent Again")
+    func emptyArrival() async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        let session = makeSession(listingNewFileWithSize: 0)
+        try await makeServer(session: session).upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
+
+        let requests = session.requests
+        try #require(requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE", "PROPFIND", "MKCOL", "PUT", "PUT", "PUT", "MOVE"])
+
+        // The whole file is sent again, and it replaces the empty one and no other version.
+        #expect(requests[8 ... 9].compactMap(\.httpBody).reduce(Data(), +) == file.content)
+        #expect(requests[10].value(forHTTPHeaderField: "Overwrite") == "T")
+        #expect(requests[10].value(forHTTPHeaderField: "If") == #"<http://localhost/remote.php/dav/files/admin/Large.bin> (["arrived"])"#)
+    }
+
+    @Test("New File Which Is Not Empty Is Not Sent Again, Not Even In Place Of What Somebody Else Has Saved Since", arguments: [Server.minimumChunkSize + 1, 1])
+    func completeArrival(size: Int) async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        let session = makeSession(listingNewFileWithSize: size)
+        try await makeServer(session: session).upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
+
+        #expect(session.requests.map(\.httpMethod) == ["PROPFIND", "MKCOL", "PUT", "PUT", "MOVE", "PROPFIND"])
+    }
+
+    @Test("Upload Of A New File Fails When Somebody Else Replaces The Empty One Meanwhile")
+    func changedArrival() async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        let server = makeServer(session: makeSession(listingNewFileWithSize: 0, answeringReplacementWith: 412))
+
+        await #expect(throws: RainmakerError.fileAlreadyExists(server.webDAVAddress.appendingCompatibility(path: "/Large.bin"))) {
+            try await server.upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
+        }
+    }
+
+    @Test("Upload Of A New File Fails When The Server Does Not Say Whether It Is Empty")
+    func unknownArrival() async throws {
+        let file = try makeFile(named: "Large.bin", size: Server.minimumChunkSize + 1)
+
+        defer {
+            try? FileManager.default.removeItem(at: file.directory)
+        }
+
+        let lookups = Counter()
+        let session = MockRequesting { request in
+            if request.httpMethod == "PROPFIND", lookups.next() == 2 {
+                throw URLError(.networkConnectionLost)
+            }
+
+            return Self.defaultAnswer(for: request)
+        }
+
+        await #expect(throws: URLError(.networkConnectionLost)) {
+            try await makeServer(session: session).upload(file.url, to: "/", force: false, chunkSize: Server.minimumChunkSize)
+        }
     }
 
     // MARK: - Failures
