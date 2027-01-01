@@ -359,6 +359,29 @@ import Testing
         #expect(connector.openedChannelCount == 0)
     }
 
+    @Test("Never Polls At An Interval A Task Cannot Sleep For", .enabled(if: ServerEventCoordinator.platformSupportsWebSocket), arguments: [0, 1e-17, 1e10, .infinity], [nil, ["notifications"]])
+    func neverPollsAtAnIntervalATaskCannotSleepFor(interval: TimeInterval, pushedSubjects: [String]?) async throws {
+        let session = MockRequesting(string: capabilities(pushing: pushedSubjects))
+        let channels = (1 ... 3).map { _ in MockWebSocketChannel(frames: [.text("authenticated")], closesWhenExhausted: true, answerDelay: 0.02) }
+        let server = makeServer(session: session, webSocket: MockWebSocketConnecting(channels: channels))
+        let stream = makeStream(server: server, options: ServerEventOptions(subjects: [.notifications], pollInterval: interval, backstopPollInterval: interval), rediscoverInterval: 0.02)
+        let events = LockedValue<[ServerEvent]>([])
+
+        let consumer = Task {
+            for try await event in stream {
+                events.withValue { $0.append(event) }
+            }
+        }
+
+        // The capabilities are requested again once the time for polling is over or a socket has dropped, so by the third request this has happened twice, and a hint would have arrived.
+        #expect(try await eventually { session.requests.count >= 3 })
+        consumer.cancel()
+        try? await consumer.value
+
+        #expect(events.get().isEmpty == false)
+        #expect(events.get().allSatisfy { $0 == .connected })
+    }
+
     #if os(watchOS)
         @Test("Automatic Transport Polls On watchOS")
         func automaticTransportPollsOnWatchOS() async throws {

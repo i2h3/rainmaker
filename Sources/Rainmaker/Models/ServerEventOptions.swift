@@ -19,12 +19,15 @@ public struct ServerEventOptions: Sendable {
     ///
     /// The interval in seconds at which subjects are polled while the WebSocket is unavailable or not used, as with the ``ServerEventTransport/polling`` transport and on watchOS, or for subjects the server does not push.
     ///
+    /// Zero and `.infinity` turn this polling off.
+    ///
     public var pollInterval: TimeInterval
 
     ///
     /// The interval in seconds of the low-frequency backstop poll that runs even while the WebSocket is connected.
     ///
     /// The `notify_push` documentation recommends that clients keep polling occasionally as a best-effort safety net against missed pushes, which is what this interval governs.
+    /// Zero and `.infinity` turn this polling off.
     ///
     public var backstopPollInterval: TimeInterval
 

@@ -249,16 +249,29 @@ struct ServerEventCoordinator {
     }
 
     ///
+    /// Returns a polling interval in nanoseconds, or `nil` for one a task cannot sleep for, such as zero or infinity, which turns the polling off.
+    ///
+    /// Systems older than version 26 do not wait at all when asked for more nanoseconds than an `Int64` holds.
+    ///
+    private static func nanoseconds(in interval: TimeInterval) -> UInt64? {
+        guard let nanoseconds = Int64(exactly: (interval * 1_000_000_000).rounded()), nanoseconds > 0 else {
+            return nil
+        }
+
+        return UInt64(nanoseconds)
+    }
+
+    ///
     /// Emit the given subjects' hints indefinitely at the given interval, stopping when the task is cancelled.
     ///
     private static func poll(subjects: Set<ServerSubject>, interval: TimeInterval, into continuation: AsyncThrowingStream<ServerEvent, Error>.Continuation) async {
-        guard interval > 0, subjects.isEmpty == false else {
+        guard let nanoseconds = Self.nanoseconds(in: interval), subjects.isEmpty == false else {
             return
         }
 
         while Task.isCancelled == false {
             do {
-                try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                try await Task.sleep(nanoseconds: nanoseconds)
             } catch {
                 return
             }
@@ -270,12 +283,12 @@ struct ServerEventCoordinator {
     }
 
     ///
-    /// Emit the given subjects' hints at the given interval for at most the given window, then return so the caller can re-discover capabilities.
+    /// Emit the given subjects' hints at the given interval for about the given window, but at least once, then return so the caller can re-discover capabilities.
     ///
-    /// With nothing to poll, because there are no subjects or the interval is not positive, it waits out the window instead, so that a caller looping over it does not spin.
+    /// With nothing to poll, because there are no subjects or a task cannot sleep for the interval, such as zero or infinity, it waits out the window instead, so that a caller looping over it does not spin.
     ///
     private func pollWindow(subjects: Set<ServerSubject>, interval: TimeInterval, window: TimeInterval, into continuation: AsyncThrowingStream<ServerEvent, Error>.Continuation) async {
-        guard interval > 0, subjects.isEmpty == false else {
+        guard let nanoseconds = Self.nanoseconds(in: interval), subjects.isEmpty == false else {
             try? await Task.sleep(nanoseconds: UInt64(max(window, 0) * 1_000_000_000))
             return
         }
@@ -285,7 +298,7 @@ struct ServerEventCoordinator {
 
         while Task.isCancelled == false, completed < ticks {
             do {
-                try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                try await Task.sleep(nanoseconds: nanoseconds)
             } catch {
                 return
             }
