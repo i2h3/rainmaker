@@ -2,6 +2,10 @@
 
 Find out what a server offers before relying on it, and which apps it advertises to the authenticated user.
 
+@Metadata {
+    @PageColor(purple)
+}
+
 ## Overview
 
 ``Server/capabilities()`` returns what the server and its apps advertise, from which a client looks up the ``Capability`` it is interested in, such as ``Notes`` before using the notes features or ``Talk`` before sending into a conversation.

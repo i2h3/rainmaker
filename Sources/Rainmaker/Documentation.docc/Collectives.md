@@ -2,6 +2,10 @@
 
 Retrieve the collectives of an account and the pages within one of them.
 
+@Metadata {
+    @PageColor(purple)
+}
+
 ## Overview
 
 The Collectives app is not part of a Nextcloud installation, and unlike every other app covered here, it advertises no capability.

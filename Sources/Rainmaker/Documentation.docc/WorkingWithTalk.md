@@ -2,6 +2,10 @@
 
 Retrieve the conversations of an account and their latest messages, start a one-to-one conversation with another user, and send text and files into a conversation.
 
+@Metadata {
+    @PageColor(purple)
+}
+
 ## Overview
 
 These calls are what a client such as a share extension, a Shortcuts action or a widget needs to read from Talk and to hand content over to it without being a Talk client itself.

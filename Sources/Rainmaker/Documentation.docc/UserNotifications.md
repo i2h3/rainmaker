@@ -2,6 +2,10 @@
 
 List what the server currently has queued for the authenticated user.
 
+@Metadata {
+    @PageColor(purple)
+}
+
 ## Overview
 
 These are what is worth retrieving again in response to ``ServerEvent/notifications``.

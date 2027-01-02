@@ -2,6 +2,11 @@
 
 A simple Swift library to interact with Nextcloud programmatically.
 
+@Metadata {
+    @PageColor(purple)
+    @PageImage(purpose: icon, source: "Rainmaker", alt: "Logo of Rainmaker")
+}
+
 ## Overview
 
 Rainmaker intentionally sticks to the basics and does not attempt to cover all the Nextcloud features.

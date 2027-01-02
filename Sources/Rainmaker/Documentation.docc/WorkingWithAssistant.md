@@ -2,6 +2,10 @@
 
 Chat with Nextcloud Assistant in the sessions its web interface shows.
 
+@Metadata {
+    @PageColor(purple)
+}
+
 ## Overview
 
 Nextcloud Assistant is not part of a Nextcloud installation, and the ``Assistant`` capability tells whether it is installed and in which release.

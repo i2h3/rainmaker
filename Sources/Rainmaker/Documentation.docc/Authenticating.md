@@ -2,6 +2,10 @@
 
 Obtain an app password through the server's login flow and revoke it again once it is no longer needed.
 
+@Metadata {
+    @PageColor(purple)
+}
+
 ## Overview
 
 ``Server/login()`` begins a login flow, which the user completes in a browser, and ``Server/awaitGrant(of:interval:deadline:)`` waits for its result.

@@ -2,6 +2,10 @@
 
 Search files, Talk messages, notes, calendar events and whatever else the apps of the server offer by a term.
 
+@Metadata {
+    @PageColor(purple)
+}
+
 ## Overview
 
 The search of the server is divided into providers, which its apps contribute: one for files, one for the messages of Talk, one for its conversations and so on.

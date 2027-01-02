@@ -2,6 +2,10 @@
 
 Build requests for endpoints Rainmaker does not cover, and supply your own transport to intercept, record or replay requests.
 
+@Metadata {
+    @PageColor(purple)
+}
+
 ## Overview
 
 If the built-in features of Rainmaker do not suffice for your use case, build requests of your own with the request factories of ``Server``, for example for the API of a third-party Nextcloud server app.

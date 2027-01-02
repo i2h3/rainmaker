@@ -2,6 +2,10 @@
 
 Run the server's AI features directly, such as generating speech from text or transcribing a recording.
 
+@Metadata {
+    @PageColor(purple)
+}
+
 ## Overview
 
 Nextcloud's task processing runs AI tasks of the kinds ``Server/taskTypes()`` lists, through whatever providers the server has.

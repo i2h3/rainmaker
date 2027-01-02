@@ -2,6 +2,10 @@
 
 Use the features of the library in a terminal through the executable this package also provides.
 
+@Metadata {
+    @PageColor(purple)
+}
+
 ## Overview
 
 The package provides the executable product `rainmaker-cli`, which offers most features of the library as subcommands, but not the unified search, Nextcloud Assistant and AI tasks, for example.

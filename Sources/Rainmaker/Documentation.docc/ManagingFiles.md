@@ -2,6 +2,10 @@
 
 Browse, download, upload and reorganize the files of an account over WebDAV, and restore them from its trash bin.
 
+@Metadata {
+    @PageColor(purple)
+}
+
 ## Overview
 
 ``Server/download(_:to:force:)`` and ``Server/upload(_:to:force:chunkSize:)`` transfer a file or the content of a folder.

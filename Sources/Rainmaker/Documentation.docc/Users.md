@@ -2,6 +2,10 @@
 
 Look up the account you are logged in as, search other users and retrieve the pictures they are represented by.
 
+@Metadata {
+    @PageColor(purple)
+}
+
 ## Overview
 
 The identifier of an account is not necessarily the name it logs in with, because a server can accept an email address or a login attribute of an LDAP directory as the login name, which is what ``Server/user`` and ``LoginResult/name`` hold.

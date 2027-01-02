@@ -1,0 +1,35 @@
+{
+    "theme": {
+        "color": {
+            "documentation-intro-eyebrow": {
+                "light": "#5c5c5c",
+                "dark": "#cccccc"
+            },
+            "documentation-intro-fill": {
+                "light": "#e4dfef",
+                "dark": "#201927"
+            },
+            "figure-blue": {
+                "light": "#7954a7",
+                "dark": "#b87eff"
+            },
+            "fill-blue": "#7954a7",
+            "fill-light-blue-secondary": {
+                "light": "rgba(121, 84, 167, 0.25)",
+                "dark": "rgba(184, 126, 255, 0.4)"
+            },
+            "focus-color": {
+                "light": "rgba(121, 84, 167, 0.6)",
+                "dark": "rgba(184, 126, 255, 0.6)"
+            },
+            "navigator-item-hover": {
+                "light": "rgba(121, 84, 167, 0.1)",
+                "dark": "rgba(184, 126, 255, 0.3)"
+            },
+            "standard-purple-documentation-intro-fill": {
+                "light": "#e4dfef",
+                "dark": "#201927"
+            }
+        }
+    }
+}

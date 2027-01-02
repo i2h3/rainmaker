@@ -2,6 +2,10 @@
 
 Retrieve, create, change and delete the notes of an account, attach files to them and change the settings of the notes app.
 
+@Metadata {
+    @PageColor(purple)
+}
+
 ## Overview
 
 The notes app is not part of a Nextcloud installation, so whether it is installed at all is advertised through the ``Notes`` capability, which also reports whether it is new enough to be usable.

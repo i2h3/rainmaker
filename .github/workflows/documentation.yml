@@ -27,6 +27,8 @@ jobs:
             transform-for-static-hosting ./DerivedData/Build/Products/Debug/Rainmaker.doccarchive \
             --output-path ./docs \
             --hosting-base-path /rainmaker
+          # The transformation replaces the theme of the catalog with an empty one.
+          cp Sources/Rainmaker/Documentation.docc/theme-settings.json ./docs/
       - name: Create root redirect
         run: |
           cat > ./docs/index.html << 'EOF'
