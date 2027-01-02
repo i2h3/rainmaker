@@ -135,7 +135,7 @@ public extension Server {
     /// - Parameters:
     ///     - fileId: The identifier of the file, as the task's ``ProcessingTask/input`` or ``ProcessingTask/output`` holds it.
     ///     - taskId: The ``ProcessingTask/id`` of the task.
-    ///     - destination: The local location to write the file to.
+    ///     - destination: The local location to write the file to, in a folder which exists. In the App Sandbox, access to this file is enough, such as to one chosen in a save panel.
     ///     - force: Whether to replace a file already at `destination`.
     ///
     /// - Returns: The media type the server announced for the file, such as `audio/mpeg`, or `application/octet-stream` when it announced none.

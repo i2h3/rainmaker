@@ -8,7 +8,9 @@ extension FileManager {
     /// Put the payload of a download in place, which is how ``Server/download(_:to:force:)``, ``Server/downloadAttachment(at:ofNote:to:force:)`` and the downloads of Nextcloud Assistant and of tasks end.
     ///
     /// The payload is staged next to its destination first, see ``URL/downloadStagingLocation()``.
-    /// On another volume than that of the session's temporary directory this copies it, which can take long, so only afterwards it is checked what exists at the destination by now.
+    /// When the folder of the destination refuses that, it is staged in a folder the system offers on the same volume.
+    /// An app in the App Sandbox needs this for a file somebody chose in a save panel, because it may access nothing but that file.
+    /// On another volume than that of the session's temporary directory, staging copies the payload, which can take long, so only afterwards it is checked what exists at the destination by now.
     /// Everybody can read a new file when everybody can read other new files, while a replaced file keeps its permissions as far as the system allows it.
     ///
     /// - Parameters:
@@ -24,15 +26,16 @@ extension FileManager {
     @discardableResult func placeDownload(_ payload: URL, at destination: URL, force: Bool, unless isKept: ([FileAttributeKey: Any]) -> Bool = { _ in false }) throws -> Bool {
         let path = destination.compatibilityPath(percentEncoded: false)
 
-        // The file a symbolic link leads to can be on another volume than the link, so the payload is staged next to that file.
+        // A symbolic link to the file or to its folder can lead to another volume, so the payload is staged for the location the file really has.
         let exists = fileExists(atPath: path)
-        let target = exists ? destination.resolvingSymlinksInPath() : destination
-        let stagingLocation = target.downloadStagingLocation()
+        let target = exists ? destination.resolvingSymlinksInPath() : destination.deletingLastPathComponent().resolvingSymlinksInPath().appendingCompatibility(component: destination.lastPathComponent, directoryHint: .notDirectory)
+        var stagingLocation = target.downloadStagingLocation()
+        var stagingFolder: URL?
 
         // Registered before the move so that a move which fails after having written part of the payload does not leak it either.
-        // Removal silently does nothing once the staged payload has been consumed or was never created in the first place.
+        // Removal silently does nothing once the staged payload has been consumed or was never created in the first place, while the folder of the system always has to go.
         defer {
-            try? removeItem(at: stagingLocation)
+            try? removeItem(at: stagingFolder ?? stagingLocation)
         }
 
         // Only its owner can read the payload a session leaves.
@@ -51,7 +54,16 @@ extension FileManager {
             try? removeItem(atPath: emptyFile)
         }
 
-        try moveItem(at: payload, to: stagingLocation)
+        do {
+            try moveItem(at: payload, to: stagingLocation)
+        } catch CocoaError.fileWriteNoPermission {
+            // This folder is only the second choice: on another volume, a new file which comes from there does not inherit the access control list of its folder, and on a network volume the folder of the system appears next to the file for a moment.
+            // shortcut: a folder which refuses new files because of its own permissions gets this second attempt as well, which on another volume copies the payload for nothing, tell both cases apart by the POSIX error beneath once somebody has to wait for that.
+            let folder = try url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: target, create: true)
+            stagingFolder = folder
+            stagingLocation = folder.appendingCompatibility(component: target.lastPathComponent, directoryHint: .notDirectory)
+            try moveItem(at: payload, to: stagingLocation)
+        }
 
         guard force else {
             try assertFileDoesNotExist(at: destination)
