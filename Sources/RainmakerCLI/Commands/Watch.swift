@@ -39,6 +39,9 @@ struct Watch: AsyncParsableCommand {
 
         for try await event in server.events(options) {
             print(Self.describe(event))
+
+            // Output into a pipe or a file is buffered, so lines would otherwise arrive only once several kilobytes have come together, which can take hours.
+            fflush(nil)
         }
     }
 

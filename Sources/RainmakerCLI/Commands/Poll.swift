@@ -41,6 +41,9 @@ struct Poll: AsyncParsableCommand {
 
             if formatArguments.outputFormat == .plain {
                 print("Polling (try \(currentTry) out of \(tries))...")
+
+                // Output into a pipe or a file is buffered, so the line would otherwise arrive late, together with many others.
+                fflush(nil)
             }
 
             // A pending flow is nil, while every real failure, such as an unreachable server or an endpoint which does not exist, ends the command with its error.
