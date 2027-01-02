@@ -7,6 +7,7 @@ import Testing
 
 ///
 /// About what the last step every download shares does with a file which appears at the destination only after the payload was staged, and with a symbolic link to a file.
+/// It is also about who can read the file.
 ///
 /// ``FileTransferRequestTests`` covers what appears earlier, while the payload is still on its way.
 ///
@@ -82,5 +83,45 @@ import Testing
         #expect(try contents(of: folder) == ["Elsewhere", "Elsewhere/Plan.txt", "Plan.txt"])
         #expect(try text(of: target) == (isKept ? "local" : "remote"))
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == target.path)
+    }
+
+    @Test("Everybody can read a new file when everybody can read other new files, while only its owner can ever read the new content of a private file", .serialized, arguments: [(0o022, false, 0o644), (0o002, false, 0o644), (0o027, false, 0o600), (0o077, false, 0o600), (0o022, true, 0o600)] as [(mode_t, Bool, Int)])
+    func permissions(mask: mode_t, isReplaced: Bool, expected: Int) throws {
+        // The umask is that of the whole process. Tests running at the same time do not notice, because the owner can read their files with each of these.
+        let previousMask = umask(mask)
+
+        defer {
+            umask(previousMask)
+        }
+
+        let folder = try makeFolder(["Payload": "remote"])
+        let payload = folder.appendingPathComponent("Payload")
+        let file = folder.appendingPathComponent("Plan.txt")
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        func permissions(of name: String) throws -> Int? {
+            try FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(name).path)[.posixPermissions] as? Int
+        }
+
+        // This is how a session leaves it.
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: payload.path)
+
+        if isReplaced {
+            try FileManager.default.copyItem(at: payload, to: file)
+        }
+
+        // The caller is asked right before the file is replaced, while the new content is staged next to it.
+        try FileManager.default.placeDownload(payload, at: file, force: isReplaced) { _ in
+            let staged = try? contents(of: folder).first { $0.hasSuffix(".download") }.flatMap(permissions)
+            #expect(staged == expected)
+            return false
+        }
+
+        #expect(try permissions(of: "Plan.txt") == expected)
+        #expect(try contents(of: folder) == ["Plan.txt"])
+        #expect(try text(of: file) == "remote")
     }
 }
