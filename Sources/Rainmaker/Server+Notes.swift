@@ -655,7 +655,7 @@ public extension Server {
     /// - Parameters:
     ///     - path: The path of the file relative to the folder of the note's category, as ``addAttachment(_:toNote:fileName:)-(URL,Int,String?)`` returned it or as the note references it after percent-decoding.
     ///     - noteId: The ``Note/id`` of the note the path is relative to.
-    ///     - destination: The local location to write the file to, in a folder which exists, which must not be a directory itself.
+    ///     - destination: The local location to write the file to, in a folder which exists, which must not be a directory itself. In the App Sandbox, access to this file is enough, such as to one chosen in a save panel.
     ///     - force: Whether to replace a regular file which exists at the destination. Defaults to `false`.
     ///
     /// - Returns: The location the file was written to, which is `destination`, together with its MIME type.

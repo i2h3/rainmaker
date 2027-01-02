@@ -7,7 +7,7 @@ import Testing
 
 ///
 /// About what the last step every download shares does with a file which appears at the destination only after the payload was staged, and with a symbolic link to a file.
-/// It is also about who can read the file.
+/// It is also about who can read the file, and about the App Sandbox.
 ///
 /// ``FileTransferRequestTests`` covers what appears earlier, while the payload is still on its way.
 ///
@@ -83,6 +83,51 @@ import Testing
         #expect(try contents(of: folder) == ["Elsewhere", "Elsewhere/Plan.txt", "Plan.txt"])
         #expect(try text(of: target) == (isKept ? "local" : "remote"))
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == target.path)
+    }
+
+    @Test("A file somebody chose in a save panel can be written, although the App Sandbox refuses everything next to it", arguments: [false, true], ["Elsewhere", "Link"])
+    func chosenFile(isReplaced: Bool, folderName: String) throws {
+        let folder = try makeFolder(["Payload": "remote", "Elsewhere/Other.txt": "local"])
+        let file = folder.appendingPathComponent("Elsewhere/Plan.txt")
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("Link"), withDestinationURL: file.deletingLastPathComponent())
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        if isReplaced {
+            try Data("local".utf8).write(to: file)
+        }
+
+        let fileManager = SavePanelFileManager(chosenFile: file)
+        try fileManager.placeDownload(folder.appendingPathComponent("Payload"), at: folder.appendingPathComponent(folderName).appendingPathComponent("Plan.txt"), force: isReplaced)
+
+        #expect(try contents(of: folder) == ["Elsewhere", "Elsewhere/Other.txt", "Elsewhere/Plan.txt", "Link"])
+        #expect(try text(of: file) == "remote")
+
+        // The system goes by the location it is asked about and does not notice that a symbolic link leads to another volume.
+        #expect(fileManager.stagingFolders.keys.map(\.?.path) == [file.path])
+        #expect(fileManager.stagingFolders.values.allSatisfy { FileManager.default.fileExists(atPath: $0.path) == false })
+    }
+
+    @Test("A folder which refuses every new file refuses a download as well, and nothing of it is left")
+    func refusedFile() throws {
+        let folder = try makeFolder(["Payload": "remote"])
+
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        // Somebody chose another file.
+        let fileManager = SavePanelFileManager(chosenFile: folder.appendingPathComponent("Other.txt"))
+
+        let error = try #require(throws: CocoaError.self) {
+            try fileManager.placeDownload(folder.appendingPathComponent("Payload"), at: folder.appendingPathComponent("Plan.txt"), force: false)
+        }
+
+        #expect(error.code == .fileWriteNoPermission)
+        #expect(try contents(of: folder).isEmpty)
+        #expect(fileManager.stagingFolders.values.allSatisfy { FileManager.default.fileExists(atPath: $0.path) == false })
     }
 
     @Test("Everybody can read a new file when everybody can read other new files, while only its owner can ever read the new content of a private file", .serialized, arguments: [(0o022, false, 0o644), (0o002, false, 0o644), (0o027, false, 0o600), (0o077, false, 0o600), (0o022, true, 0o600)] as [(mode_t, Bool, Int)])

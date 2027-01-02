@@ -490,7 +490,7 @@ public final class Server: Sendable {
         let (data, urlResponse) = try await session.download(for: request, delegate: nil)
 
         // The session materializes the payload in a temporary location which would otherwise be left behind on every failure path below.
-        // Once the payload has been staged next to its destination this removal silently does nothing.
+        // Once the payload has been staged this removal silently does nothing.
         defer {
             try? fileManager.removeItem(at: data)
         }

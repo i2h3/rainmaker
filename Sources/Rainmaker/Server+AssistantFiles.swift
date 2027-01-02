@@ -80,7 +80,7 @@ public extension Server {
     /// - Parameters:
     ///     - attachment: The attachment to download.
     ///     - message: The message the attachment belongs to.
-    ///     - destination: The local location to write the file to.
+    ///     - destination: The local location to write the file to, in a folder which exists. In the App Sandbox, access to this file is enough, such as to one chosen in a save panel.
     ///     - force: Whether to replace a file already at `destination`.
     ///
     /// - Returns: The downloaded file with the media type the server announced for it.
@@ -151,7 +151,7 @@ public extension Server {
     ///
     /// Download what `request` answers with to `destination`, as the downloads of Assistant attachments and task files share it, and return the response.
     ///
-    /// The payload is staged next to its destination and moved into place only once complete, so a failed download never leaves a partial file at `destination`.
+    /// The payload is staged and moved into place only once complete, so a failed download never leaves a partial file at `destination`.
     ///
     internal func download(_ request: URLRequest, to destination: URL, force: Bool) async throws -> HTTPURLResponse {
         // Checked before the download so that a call which cannot succeed sends nothing. A directory is refused even when forced, because replacing it would delete everything in it.
