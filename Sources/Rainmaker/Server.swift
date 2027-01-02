@@ -1234,6 +1234,9 @@ extension Server: Serving {
     /// Only an empty remote file does not overwrite it, because some servers deliver a large file empty, see ``upload(_:to:force:chunkSize:)``.
     /// A newer local file is kept even when it was saved only while its remote counterpart was being downloaded.
     ///
+    /// Everybody can read a new file when everybody can read other new files, but only its owner can change it, even in a folder which a group shares.
+    /// A replaced file keeps its permissions.
+    ///
     /// A symbolic link in the destination stands for what it leads to: a file replaces the one the link leads to, and the content of a directory goes into the directory the link leads to, in which nothing is deleted.
     /// A file in there which is a directory on the server, or the other way around, stays, so its remote counterpart does not arrive.
     /// When two remote files are the same local file through a link, only one of them stays.
